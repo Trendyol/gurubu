@@ -125,8 +125,7 @@ class AgentEstimationService {
       };
     } catch (error) {
       console.error(
-        "[agent-estimation] LLM estimate failed",
-        normalizedIssueKey,
+        `[agent-estimation] LLM estimate failed issueKey=${normalizedIssueKey}:`,
         error.message
       );
       return { status: "failed" };
