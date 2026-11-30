@@ -44,6 +44,7 @@ const pRoutes = require("./routes/pRoutes");
 const storyPointRoutes = require("./routes/storyPointRoutes");
 const initialStoryPointRoutes = require("./routes/initialStoryPointRoutes");
 const aiWorkflowRoutes = require("./routes/aiWorkflowRoutes");
+const botInsightsRoutes = require("./routes/botInsightsRoutes");
 const agentEstimationRoutes = require("./routes/agentEstimationRoutes");
 
 app.use("/room", cors(corsOptions), roomRoutes);
@@ -53,6 +54,7 @@ app.use("/p", cors(corsOptions), pTokenResolveMiddleware, pRoutes);
 app.use("/storypoint", cors(corsOptions), storyPointRoutes);
 app.use("/initial-storypoint", cors(corsOptions), initialStoryPointRoutes);
 app.use("/ai-workflow", cors(corsOptions), aiWorkflowRoutes);
+app.use("/bot-insights", cors(corsOptions), botInsightsRoutes);
 app.use("/agent-estimation", cors(corsOptions), agentEstimationRoutes);
 
 const PORT = process.env.PORT || 5000;

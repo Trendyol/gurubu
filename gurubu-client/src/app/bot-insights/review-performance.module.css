@@ -1,0 +1,83 @@
+.performance { display: grid; gap: 18px; --edge: #dedee4; --text: #1b1c20; --muted: #62636b; color: var(--text); }
+.split { display: grid; grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr); gap: 18px; }
+.panel { min-width: 0; border: 1px solid var(--edge); background: #fff; border-radius: 12px; padding: 18px; }
+.panelHeading { display: flex; align-items: flex-start; gap: 10px; }
+.icon { flex: none; display: grid; place-items: center; width: 31px; height: 31px; border-radius: 8px; background: #f3f2f4; color: #3f4048; }
+.panelHeading h2 { font-size: 16px; font-weight: 690; letter-spacing: -.024em; }
+.panelHeading p, .hero p:last-child, .metricRows small, .queues small, .trendValue span, .noValues { color: var(--muted); font-size: 12px; }
+.hero { margin: 17px 0 12px; padding: 10px 12px; border-radius: 8px; background: #faf8f5; }
+.hero p:first-child { font-size: 12px; font-weight: 690; }
+.hero strong { display: block; font-size: 38px; line-height: 1.12; letter-spacing: -.065em; font-variant-numeric: tabular-nums; }
+.hero p:last-child { margin-top: 3px; }
+.coverageBar { display: flex; height: 5px; gap: 2px; border-radius: 3px; overflow: hidden; }
+.coverageBar i { flex-basis: 0; background: #23805a; }
+.coverageBar i:nth-child(2) { background: #878795; }
+.coverageBar i:nth-child(3) { background: #dedee4; }
+.coverage p { display: flex; flex-wrap: wrap; gap: 3px 11px; align-items: center; padding-block: 5px 9px; color: var(--muted); font-size: 11px; }
+.coverage p span { display: inline-flex; align-items: center; gap: 4px; }
+.coverage p i { width: 6px; height: 6px; border-radius: 50%; background: #23805a; }
+.coverage p span:nth-child(2) i { background: #878795; }
+.coverage p span:nth-child(3) i { background: #dedee4; }
+.metricRows > div { display: flex; justify-content: space-between; align-items: start; gap: 8px; padding: 9px 0; border-top: 1px solid var(--edge); }
+.metricRows dt, .metricRows dd { font-size: 13px; font-weight: 690; }
+.metricRows dd { text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.metricRows small, .queues small { display: block; font-weight: 400; }
+.switcher { display: flex; flex-wrap: wrap; gap: 5px; margin: 14px 0 9px; }
+.switcher button { padding: 3px 9px; border: 1px solid var(--edge); border-radius: 999px; background: #fff; color: var(--muted); font-size: 11px; }
+.switcher button[aria-pressed="true"] { background: #26262c; color: #fff; border-color: #26262c; }
+.trendValue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }
+.trendValue strong { font-size: 23px; letter-spacing: -.04em; }
+.chart { min-height: 224px; }
+.values { border-top: 1px solid var(--edge); font-size: 12px; }
+.values summary { padding-top: 7px; cursor: pointer; color: #8a420f; font-weight: 650; }
+.values table { border-collapse: collapse; width: 100%; margin-top: 7px; }
+.values th, .values td { border-top: 1px solid var(--edge); padding: 4px; text-align: left; }
+.noValues { margin-top: 16px; }
+.queues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 12px; }
+.queues button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; align-items: center; padding: 8px 9px; text-align: left; border: 1px solid var(--edge); border-radius: 8px; background: #fbfbfc; color: var(--text); }
+.queues button:hover:enabled { border-color: #c97533; background: #fff8ef; }
+.queues button:disabled { cursor: default; }
+.queues strong { font-size: 12px; }
+.queues b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.queues svg { color: #8a420f; }
+@media (max-width: 860px) { .split { grid-template-columns: 1fr; gap: 12px; } }
+@media (max-width: 620px) {
+  .performance { gap: 12px; }
+  .panel { padding: 12px; }
+  .queues { grid-template-columns: 1fr; }
+  .metricRows small, .queues small { font-size: 11px; }
+}
+
+.riskTableScroll { overflow-x: auto; margin-top: 13px; }
+.riskTable { width: 100%; min-width: 605px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.riskTable th, .riskTable td { text-align: left; padding: 8px 9px; border-top: 1px solid var(--edge); }
+.riskTable thead th { font-size: 11px; color: var(--muted); background: #f8f8fa; }
+.riskTable tbody tr:hover { background: #faf8f5; }
+.riskTable small { display: block; color: var(--muted); font-size: 11px; }
+.riskBandAction { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; text-align: left; color: #8a420f; font-weight: 690; }
+.riskBandAction:hover { text-decoration: underline; }
+.riskBandAction svg { flex: none; }
+.riskTable th:first-child { padding-left: 9px; }
+.riskNote { margin-top: 9px; color: var(--muted); font-size: 11px; }
+
+.qaTiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin-top: 10px; background: var(--edge); border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
+.qaTiles > div { padding: 8px 10px; background: #fff; }
+.qaTiles dt { font-size: 12px; font-weight: 660; }
+.qaTiles dd strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.qaTiles dd small { display: block; color: var(--muted); font-size: 11px; }
+.qaQueues { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) { .qaQueues { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .qaQueues { grid-template-columns: 1fr; } }
+
+.outcomes { display: grid; gap: 12px; margin-top: 17px; }
+.outcomes li > div:first-child { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:12px; }
+.outcomes li > div:first-child span { color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.outcomeTrack { height:6px; overflow:hidden; border-radius:4px; background:#f1eff1; margin-top:4px; }
+.outcomeTrack i { display:block; height:100%; border-radius:4px; }
+.botCards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.botFacts { display:grid; gap:5px; margin:12px 0; color:var(--muted); font-size:12px; }
+.botLink { display:inline-flex; align-items:center; gap:6px; color:#8a420f; font-size:13px; font-weight:680; }
+.botLink:hover { text-decoration:underline; }
+@media (max-width: 620px) { .botCards { grid-template-columns:1fr; gap:12px; } }
+
+.overlapRiskTable { min-width: 0; }
