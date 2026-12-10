@@ -36,6 +36,10 @@ export type QaRecord = {
   mocked: number | null;
   blocked: number | null;
   reason: string | null;
+  costUsd: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  turns: number | null;
 };
 
 export type Review = {
@@ -130,6 +134,10 @@ function qaRecord(get: (key: string) => string): QaRecord | null {
     mocked: countCell(get("qa_bot_mock_count")),
     blocked: countCell(get("qa_bot_block_count")),
     reason: get("qa_bot_non_pass_reason") || null,
+    costUsd: measure(get("qa_executor_cost_usd")),
+    inputTokens: countCell(get("qa_executor_input_tokens")),
+    outputTokens: countCell(get("qa_executor_output_tokens")),
+    turns: countCell(get("qa_executor_turns")),
   };
   return Object.values(data).some((value) => value !== null) ? data : null;
 }
@@ -266,6 +274,7 @@ export function reviewsForCohort(rows: Review[], cohort: string) {
   const month = mergeMonthForCohort(cohort);
   if (month) return rows.filter((row) => row.date.slice(0, 7) === month && row.approved === true && row.mergeHours !== null);
   switch (cohort) {
+    case "all-mrs": return rows;
     case "below-false": return rows.filter(({ score, approved }) => score !== null && score < currentThreshold && approved === false);
     case "above-approved": return rows.filter(({ score, approved }) => score !== null && score >= currentThreshold && approved === true);
     case "above-no-comments": return rows.filter(({ score, comments }) => score !== null && score >= currentThreshold && comments === 0);
@@ -375,6 +384,54 @@ export function summarizeBotOverlap(rows: Review[]) {
     }
   }
   return result;
+}
+
+const overlapCohortTitles: Record<string, string> = {
+  "overlap-all": "All merge requests",
+  "overlap-both-approved": "Approved by both bots",
+  "overlap-paired": "Both decisions recorded",
+  "overlap-review-approved": "Code Review Bot approved only",
+  "overlap-qa-approved": "QA Bot approved only",
+  "overlap-neither": "Neither bot approved",
+  "overlap-one-decision": "One decision recorded",
+  "overlap-no-decision": "No decision recorded",
+};
+
+export function overlapCohortTitle(cohort: string) {
+  return overlapCohortTitles[cohort] ?? null;
+}
+
+export function isOverlapCohort(cohort: string) {
+  return cohort in overlapCohortTitles;
+}
+
+export function isOverviewCohort(cohort: string) {
+  return !!bothApprovedRiskBandForCohort(cohort) || isOverlapCohort(cohort);
+}
+
+export function overlapRowsForCohort(rows: Review[], cohort: string) {
+  switch (cohort) {
+    case "overlap-all": return rows;
+    case "overlap-paired":
+      return rows.filter((row) => row.approved !== null && (row.qa?.approved ?? null) !== null);
+    case "overlap-both-approved":
+      return rows.filter((row) => row.approved === true && row.qa?.approved === true);
+    case "overlap-review-approved":
+      return rows.filter((row) => row.approved === true && row.qa?.approved === false);
+    case "overlap-qa-approved":
+      return rows.filter((row) => row.approved === false && row.qa?.approved === true);
+    case "overlap-neither":
+      return rows.filter((row) => row.approved === false && row.qa?.approved === false);
+    case "overlap-one-decision":
+      return rows.filter((row) => {
+        const review = row.approved;
+        const qa = row.qa?.approved ?? null;
+        return review !== null && qa === null || review === null && qa !== null;
+      });
+    case "overlap-no-decision":
+      return rows.filter((row) => row.approved === null && (row.qa?.approved ?? null) === null);
+    default: return [];
+  }
 }
 
 export function summarizeReviews(rows: Review[]) {

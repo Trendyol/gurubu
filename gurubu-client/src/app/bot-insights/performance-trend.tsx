@@ -12,12 +12,13 @@ const Chart = dynamic(() => import("echarts-for-react"), {
 });
 
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const usdFormatter = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const percentFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const shortDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 const weekInMs = 7 * 86_400_000;
 
-export type TrendUnit = "%" | "h" | "count";
+export type TrendUnit = "%" | "h" | "count" | "usd";
 export type TrendMetric<Week> = {
   label: string;
   unit: TrendUnit;
@@ -28,6 +29,7 @@ export type TrendMetric<Week> = {
 export function formatTrendValue(value: number | null, unit: TrendUnit) {
   if (value === null) return "—";
   if (unit === "%") return percentFormatter.format(value) + "%";
+  if (unit === "usd") return usdFormatter.format(value);
   return decimal.format(value) + (unit === "h" ? " h" : "");
 }
 
@@ -64,7 +66,8 @@ export default function PerformanceTrend<Week extends { week: number }, Metric e
         axisLabel: { hideOverlap: true, formatter: (value: string) => value.replace(/ \d{4}$/, "") },
         axisTick: { show: false }, axisLine: { lineStyle: { color: "#dcdce1" } } },
       yAxis: { type: "value", min: 0, max: descriptor.unit === "%" ? 100 : undefined,
-        axisLabel: { formatter: descriptor.unit === "%" ? "{value}%" : descriptor.unit === "h" ? "{value} h" : "{value}" },
+        axisLabel: { formatter: descriptor.unit === "%" ? "{value}%" : descriptor.unit === "h" ? "{value} h"
+          : descriptor.unit === "usd" ? "${value}" : "{value}" },
         splitLine: { lineStyle: { type: "dashed", color: "#e9e8ed" } } },
       series: [{
         type: "line", name: descriptor.label, data: data.map(([, value]) => value),

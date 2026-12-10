@@ -14,7 +14,8 @@ const duration = (hours: number | null) => hours !== null && hours < 1
   : format(hours, "h");
 
 type Week = ReturnType<typeof weeklyQaPerformance>[number];
-type Metric = "reports" | "firstReport" | "averageFirstReport" | "approvalRate" | "firstApproval" | "averageFirstApproval";
+type Metric = "reports" | "firstReport" | "averageFirstReport" | "approvalRate" | "firstApproval" | "averageFirstApproval"
+  | "executorSpend" | "medianExecutorCost" | "averageExecutorCost" | "executorRuns";
 const metrics = {
   reports: { label: "Recorded reports", unit: "count",
     value: (week: Week) => week.reports,
@@ -34,7 +35,21 @@ const metrics = {
   averageFirstApproval: { label: "Average first approval", unit: "h",
     value: (week: Week) => week.firstApproval.average,
     sample: (week: Week) => count(week.firstApproval.count) + " timed approvals" },
+  executorSpend: { label: "Executor spend", unit: "usd",
+    value: (week: Week) => week.executor.totalUsd,
+    sample: (week: Week) => count(week.executor.count) + " MRs with executor cost" },
+  medianExecutorCost: { label: "Median executor cost", unit: "usd",
+    value: (week: Week) => week.executor.median,
+    sample: (week: Week) => count(week.executor.count) + " MRs with executor cost" },
+  averageExecutorCost: { label: "Average executor cost", unit: "usd",
+    value: (week: Week) => week.executor.average,
+    sample: (week: Week) => count(week.executor.count) + " MRs with executor cost" },
+  executorRuns: { label: "Executor runs", unit: "count",
+    value: (week: Week) => week.executor.count,
+    sample: (week: Week) => count(week.recorded) + " MRs with QA data" },
 } satisfies Record<Metric, TrendMetric<Week>>;
+
+const formatUsd = (value: number | null) => value === null ? "—" : format(value, "usd");
 
 function QaRiskPerformance({ rows, open }: { rows: Review[]; open: (cohort: string) => void }) {
   const bands = useMemo(() => qaPerformanceByRisk(rows), [rows]);
@@ -48,15 +63,20 @@ function QaRiskPerformance({ rows, open }: { rows: Review[]; open: (cohort: stri
       <table className={styles.riskTable}>
         <thead><tr>
           <th scope="col">Risk score</th><th scope="col">MRs with QA data</th><th scope="col">QA approval rate</th>
+          <th scope="col">Executor spend</th><th scope="col">Median executor cost</th>
           <th scope="col">Median first report</th><th scope="col">Median first approval</th><th scope="col">Merge duration</th><th scope="col">MRs with blocked tests</th>
         </tr></thead>
-        <tbody>{bands.map(({ cohort, label, count: size, approvals, results, firstReport, firstApproval, approvedMerge, blockedKnown, blockedMRs }) =>
+        <tbody>{bands.map(({ cohort, label, count: size, approvals, results, executor, firstReport, firstApproval, approvedMerge, blockedKnown, blockedMRs }) =>
           <tr key={cohort}>
             <th scope="row">{size > 0 ? <button type="button" className={styles.riskBandAction} data-cohort={cohort}
               onClick={() => open(cohort)}>{label}<IconArrowRight size={13} aria-hidden="true" /></button> : label}</th>
             <td>{count(size)}</td>
             <td><strong>{results ? format(approvals / results * 100, "%") : "—"}</strong>
               {results > 0 && <small>{count(approvals)} of {count(results)} known results</small>}</td>
+            <td><strong>{formatUsd(executor.totalUsd)}</strong>
+              {executor.count > 0 && <small>{count(executor.count)} MRs with cost</small>}</td>
+            <td><strong>{formatUsd(executor.median)}</strong>
+              {executor.count > 0 && <small>{formatUsd(executor.average)} average</small>}</td>
             <td><strong>{duration(firstReport.median)}</strong>
               {firstReport.count > 0 && <small>{count(firstReport.count)} timed MRs</small>}</td>
             <td><strong>{duration(firstApproval.median)}</strong>
@@ -78,6 +98,7 @@ export default function QaPerformance({ rows, from, to, open }: {
   const qa = useMemo(() => summarizeQaPerformance(rows), [rows]);
   const weeks = useMemo(() => weeklyQaPerformance(rows), [rows]);
   const approvalRate = qa.results ? format(qa.approvals / qa.results * 100, "%") : "—";
+  const executorCostLabel = qa.executor.count > 0 ? formatUsd(qa.executor.median) : "—";
 
   return <div className={styles.performance}>
     <div className={styles.split}>
@@ -102,6 +123,8 @@ export default function QaPerformance({ rows, from, to, open }: {
             <dd>{count(qa.reports)}</dd></div>
           <div><dt>Time to first QA report<small>{count(qa.firstReport.count)} MRs with first-report timing</small></dt>
             <dd>{duration(qa.firstReport.median)} <small>Median · {duration(qa.firstReport.average)} average</small></dd></div>
+          <div><dt>QA executor spend<small>{count(qa.executor.count)} MRs with recorded executor cost</small></dt>
+            <dd>{formatUsd(qa.executor.totalUsd)} <small>Median {executorCostLabel} per MR</small></dd></div>
         </dl>
         <p className={styles.riskNote}>{qa.recorded === 0
           ? "No QA data for the selected filters."

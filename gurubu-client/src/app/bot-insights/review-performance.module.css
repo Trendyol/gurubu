@@ -8,7 +8,35 @@
 .hero { margin: 17px 0 12px; padding: 10px 12px; border-radius: 8px; background: #faf8f5; }
 .hero p:first-child { font-size: 12px; font-weight: 690; }
 .hero strong { display: block; font-size: 38px; line-height: 1.12; letter-spacing: -.065em; font-variant-numeric: tabular-nums; }
+.heroCount {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 38px;
+  line-height: 1.12;
+  letter-spacing: -.065em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 730;
+  color: #8a420f;
+  cursor: pointer;
+}
+.heroCount:hover:not(:disabled) { text-decoration: underline; }
+.heroCount:disabled { color: var(--ink); cursor: default; }
 .hero p:last-child { margin-top: 3px; }
+.metricAction, .outcomeAction {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: #8a420f;
+  font-weight: 690;
+  cursor: pointer;
+}
+.metricAction:hover, .outcomeAction:hover { text-decoration: underline; }
 .coverageBar { display: flex; height: 5px; gap: 2px; border-radius: 3px; overflow: hidden; }
 .coverageBar i { flex-basis: 0; background: #23805a; }
 .coverageBar i:nth-child(2) { background: #878795; }
@@ -49,7 +77,7 @@
 }
 
 .riskTableScroll { overflow-x: auto; margin-top: 13px; }
-.riskTable { width: 100%; min-width: 605px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.riskTable { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .riskTable th, .riskTable td { text-align: left; padding: 8px 9px; border-top: 1px solid var(--edge); }
 .riskTable thead th { font-size: 11px; color: var(--muted); background: #f8f8fa; }
 .riskTable tbody tr:hover { background: #faf8f5; }

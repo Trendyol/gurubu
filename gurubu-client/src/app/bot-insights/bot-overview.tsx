@@ -49,10 +49,15 @@ export default function BotOverview({ rows, review, hrefFor, onOpen, openCohort 
   const overlap = useMemo(() => summarizeBotOverlap(rows), [rows]);
   const qa = useMemo(() => summarizeQaPerformance(rows), [rows]);
   const outcomes = [
-    { label: "Both approved", count: overlap.bothApproved, color: "#23805a" },
-    { label: "Code Review Bot approved only", count: overlap.reviewApproved, color: "#b85d16" },
-    { label: "QA Bot approved only", count: overlap.qaApproved, color: "#8166a2" },
-    { label: "Neither approved", count: overlap.neitherApproved, color: "#777986" },
+    { label: "Both approved", count: overlap.bothApproved, cohort: "overlap-both-approved", color: "#23805a" },
+    { label: "Code Review Bot approved only", count: overlap.reviewApproved, cohort: "overlap-review-approved", color: "#b85d16" },
+    { label: "QA Bot approved only", count: overlap.qaApproved, cohort: "overlap-qa-approved", color: "#8166a2" },
+    { label: "Neither approved", count: overlap.neitherApproved, cohort: "overlap-neither", color: "#777986" },
+  ];
+  const sharedMetrics = [
+    { label: "Both decisions recorded", count: overlap.paired, cohort: "overlap-paired" },
+    { label: "One decision recorded", count: overlap.reviewDecisionOnly + overlap.qaDecisionOnly, cohort: "overlap-one-decision" },
+    { label: "No decision recorded", count: overlap.noDecision, cohort: "overlap-no-decision" },
   ];
   const cards = [
     { key: "review" as const, name: "Code Review Bot", icon: IconCode,
@@ -74,15 +79,18 @@ export default function BotOverview({ rows, review, hrefFor, onOpen, openCohort 
         </div>
         <div className={styles.hero}>
           <p>Approved by both bots</p>
-          <strong>{n(overlap.bothApproved)} MRs</strong>
+          <button type="button" className={styles.heroCount} data-cohort="overlap-both-approved" disabled={!overlap.bothApproved}
+            onClick={() => openCohort("overlap-both-approved")}>{n(overlap.bothApproved)} MRs</button>
           <p>{overlap.paired > 0 ? percent(overlap.bothApproved, overlap.paired) + " of " + n(overlap.paired) + " MRs with both decisions recorded"
             : "No MRs in this selection have both decisions recorded."}</p>
         </div>
         <dl className={styles.metricRows}>
-          <div><dt>Both decisions recorded</dt><dd>{n(overlap.paired)}</dd></div>
-          <div><dt>One decision recorded<small>{n(overlap.reviewDecisionOnly)} Code Review Bot · {n(overlap.qaDecisionOnly)} QA Bot</small></dt>
-            <dd>{n(overlap.reviewDecisionOnly + overlap.qaDecisionOnly)}</dd></div>
-          <div><dt>No decision recorded</dt><dd>{n(overlap.noDecision)}</dd></div>
+          {sharedMetrics.map(({ label, count, cohort }) => <div key={cohort}>
+            <dt>{label}{label === "One decision recorded" &&
+              <small>{n(overlap.reviewDecisionOnly)} Code Review Bot · {n(overlap.qaDecisionOnly)} QA Bot</small>}</dt>
+            <dd>{count ? <button type="button" className={styles.metricAction} data-cohort={cohort}
+              onClick={() => openCohort(cohort)}>{n(count)}</button> : n(count)}</dd>
+          </div>)}
         </dl>
       </section>
 
@@ -93,7 +101,12 @@ export default function BotOverview({ rows, review, hrefFor, onOpen, openCohort 
         </div>
         {overlap.paired > 0 ? <ul className={styles.outcomes}>
           {outcomes.map((outcome) => <li key={outcome.label}>
-            <div><strong>{outcome.label}</strong><span>{n(outcome.count)} MRs · {percent(outcome.count, overlap.paired)}</span></div>
+            <div><strong>{outcome.label}</strong><span>
+              {outcome.count ? <button type="button" className={styles.outcomeAction} data-cohort={outcome.cohort}
+                onClick={() => openCohort(outcome.cohort)}>{n(outcome.count)} MRs</button>
+                : n(outcome.count) + " MRs"}
+              {" · " + percent(outcome.count, overlap.paired)}
+            </span></div>
             <div className={styles.outcomeTrack} aria-hidden="true">
               <i style={{ width: (outcome.count / overlap.paired * 100) + "%", background: outcome.color }} />
             </div>
