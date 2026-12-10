@@ -1,4 +1,5 @@
 const express = require("express");
+const { getBotInsightsJunoConnection } = require("../services/botInsightsJuno");
 
 const router = express.Router();
 const reportFields = [
@@ -65,28 +66,16 @@ router.use((req, res, next) => {
 router.use("/qa-findings", require("./qaFindingsRoutes"));
 
 router.get("/", async (req, res) => {
-  const baseUrl = process.env.TYAI_BASE_URL?.trim();
-  const token = process.env.BOT_INSIGHTS_JUNO_TOKEN?.trim();
   const workflowId = process.env.BOT_INSIGHTS_JUNO_WORKFLOW_ID?.trim();
-  const agent = process.env.BOT_INSIGHTS_JUNO_AGENT?.trim();
-  if (!baseUrl || !token || !workflowId || !agent || !URL.canParse(baseUrl)) {
-    return res.status(503).json({ error: "The Juno data source is not configured." });
-  }
-  const junoUrl = new URL(baseUrl);
-  if (junoUrl.protocol !== "https:" || junoUrl.username || junoUrl.password || junoUrl.search || junoUrl.hash) {
-    return res.status(503).json({ error: "The Juno base URL must be a valid HTTPS URL." });
-  }
-  junoUrl.pathname = junoUrl.pathname.replace(/\/+$/, "") + "/execution/result";
+  if (!workflowId) return res.status(503).json({ error: "The Juno data source is not configured." });
+  const connection = getBotInsightsJunoConnection();
+  if (connection.error) return res.status(503).json({ error: connection.error });
 
   const timeout = AbortSignal.timeout(45_000);
   try {
-    const response = await fetch(junoUrl, {
+    const response = await fetch(connection.url, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-TYAI-Agent": agent,
-        Authorization: "Bearer " + token,
-      },
+      headers: connection.headers,
       body: JSON.stringify({ id: workflowId, data: {} }),
       redirect: "error",
       signal: timeout,

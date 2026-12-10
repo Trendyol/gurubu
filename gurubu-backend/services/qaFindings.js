@@ -1,4 +1,4 @@
-const { readFile } = require("node:fs/promises");
+const { getBotInsightsJunoConnection } = require("./botInsightsJuno");
 
 const freshness = 15 * 60 * 1000;
 
@@ -11,25 +11,12 @@ class FindingsError extends Error {
 
 async function execute(request) {
   const workflowId = process.env.QA_FINDINGS_JUNO_WORKFLOW_ID?.trim();
-  const source = process.env.QA_FINDINGS_JUNO_ENDPOINT?.trim();
-  if (!workflowId || !source || !URL.canParse(source)) {
-    throw new FindingsError(503, "The QA findings source is not configured.");
-  }
-  const endpoint = new URL(source);
-  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-    throw new FindingsError(503, "The QA findings source requires a valid HTTPS endpoint.");
-  }
-  let token = process.env.JUNO_API_TOKEN?.trim();
-  if (!token && process.env.JUNO_API_TOKEN_FILE) {
-    token = (await readFile(process.env.JUNO_API_TOKEN_FILE, "utf8")).trim();
-  }
-  if (!token) throw new FindingsError(503, "The QA findings source is not configured.");
-  const result = await fetch(endpoint, {
+  if (!workflowId) throw new FindingsError(503, "The QA findings workflow is not configured.");
+  const connection = getBotInsightsJunoConnection(process.env.QA_FINDINGS_JUNO_TOKEN);
+  if (connection.error) throw new FindingsError(503, connection.error);
+  const result = await fetch(connection.url, {
     method: "POST",
-    headers: {
-      Authorization: "Bearer " + token, Accept: "application/json",
-      "Content-Type": "application/json", "X-Voyager-Agent": "gurubu-backend",
-    },
+    headers: connection.headers,
     body: JSON.stringify({ id: workflowId, version: "v2", data: { request } }),
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
@@ -37,10 +24,11 @@ async function execute(request) {
   if (!result.ok) throw new FindingsError(503, "The QA findings source is unavailable.");
   const execution = await result.json();
   const data = execution.output?.response;
-  if (execution.status === "completed" && data?.ok === false && data.error?.code === "NOT_FOUND") {
+  const status = execution.execution_status ?? execution.status;
+  if (status === "completed" && data?.ok === false && data.error?.code === "NOT_FOUND") {
     throw new FindingsError(404, "This merge request is no longer in the QA findings index.");
   }
-  if (execution.status !== "completed" || data?.ok !== true || data.schemaVersion !== 1 || data.op !== request.op) {
+  if (status !== "completed" || data?.ok !== true || data.schemaVersion !== 1 || data.op !== request.op) {
     throw new FindingsError(503, "Juno could not return current QA findings. Try again.");
   }
   return data;

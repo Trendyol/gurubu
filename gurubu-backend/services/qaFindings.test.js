@@ -1,4 +1,5 @@
 const { createSnapshotCache, execute, freshness } = require("./qaFindings");
+const { getBotInsightsJunoConnection } = require("./botInsightsJuno");
 const { listFindings, readQuery } = require("./qaFindingsList");
 
 const options = { teams: ["Web"], categories: ["Fixture", "Layout"], statuses: ["FAILED", "BLOCKED"] };
@@ -11,24 +12,32 @@ const findings = [
 ];
 const data = { mrs, findings, options };
 
-test("only calls the configured HTTPS workflow with the v2 request", async () => {
+test("reuses the Bot Insights connection and supports a token scoped to findings", async () => {
   const request = { op: "snapshot" };
   const response = { ok: true, op: "snapshot", schemaVersion: 1 };
-  jest.replaceProperty(process, "env", { ...process.env, QA_FINDINGS_JUNO_ENDPOINT: "",
-    QA_FINDINGS_JUNO_WORKFLOW_ID: "example-id", JUNO_API_TOKEN: "test-only" });
+  jest.replaceProperty(process, "env", { ...process.env, TYAI_BASE_URL: "",
+    BOT_INSIGHTS_JUNO_AGENT: "example-agent", BOT_INSIGHTS_JUNO_TOKEN: "example-shared",
+    BOT_INSIGHTS_JUNO_WORKFLOW_ID: "legacy-id", QA_FINDINGS_JUNO_WORKFLOW_ID: "findings-id", QA_FINDINGS_JUNO_TOKEN: "" });
   const fetch = jest.spyOn(global, "fetch").mockResolvedValue({
     ok: true, json: async () => ({ status: "completed", output: { response } }),
   });
   try {
     await expect(execute(request)).rejects.toMatchObject({ status: 503 });
-    process.env.QA_FINDINGS_JUNO_ENDPOINT = "http://example.invalid/execution/result";
-    await expect(execute(request)).rejects.toMatchObject({ status: 503 });
+    for (const base of ["http://example.invalid", "https://user:example@example.invalid"]) {
+      process.env.TYAI_BASE_URL = base;
+      await expect(execute(request)).rejects.toMatchObject({ status: 503 });
+    }
     expect(fetch).not.toHaveBeenCalled();
-    process.env.QA_FINDINGS_JUNO_ENDPOINT = "https://example.invalid/execution/result";
+    process.env.TYAI_BASE_URL = "https://example.invalid/api/v1/";
     await expect(execute(request)).resolves.toEqual(response);
     const [url, options] = fetch.mock.calls[0];
-    expect(url.href).toBe(process.env.QA_FINDINGS_JUNO_ENDPOINT);
-    expect(JSON.parse(options.body)).toEqual({ id: "example-id", version: "v2", data: { request } });
+    expect(url.href).toBe("https://example.invalid/api/v1/execution/result");
+    expect(options.headers).toMatchObject({ Authorization: "Bearer example-shared", "X-TYAI-Agent": "example-agent" });
+    expect(JSON.parse(options.body)).toEqual({ id: "findings-id", version: "v2", data: { request } });
+    process.env.QA_FINDINGS_JUNO_TOKEN = "example-findings";
+    await execute(request);
+    expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer example-findings");
+    expect(getBotInsightsJunoConnection().headers.Authorization).toBe("Bearer example-shared");
   } finally { jest.restoreAllMocks(); }
 });
 
