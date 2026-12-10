@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  bothApprovedMergeByRisk, bothApprovedRowsForCohort, filterReviews, parseReviewCsv, parseBotInsightsRows, reviewsForCohort, summarizeBotOverlap, summarizeReviews, weeklyReviewPerformance,
+  bothApprovedMergeByRisk, bothApprovedRowsForCohort, filterReviews, overlapRowsForCohort, parseReviewCsv, parseBotInsightsRows,
+  reviewsForCohort, summarizeBotOverlap, summarizeReviews, weeklyReviewPerformance,
 } from "../src/app/bot-insights/review-data.ts";
-
 const header = "mr_link,mr_title,collected_at,jira_issue_key,risk_score,human_comment_count,code_review_bot_approved_text,second_approve_time_hours,merge_duration_hours";
 const fixture = [
   header,
@@ -109,7 +109,22 @@ test("preserves missing QA fields separately from explicit zero counts", () => {
   assert.deepEqual(parseReviewCsv(csv).rows[0].qa, {
     approved: false, firstReport: 0.4, lastReport: 0.45, firstApproval: null, lastApproval: null,
     passed: 0, failed: null, mocked: null, blocked: 2, reason: "Environment, unavailable",
+    costUsd: null, inputTokens: null, outputTokens: null, turns: null,
   });
+});
+
+test("maps flattened QA executor metrics onto the QA record", () => {
+  const row = {
+    mr_link: "https://git.example/77", mr_title: "Cost MR", collected_at: "2026-11-30T09:00:00Z",
+    jira_issue_key: "AAA-77", risk_score: 40, human_comment_count: 0, code_review_bot_approved_text: false,
+    qa_executor_cost_usd: 1.25, qa_executor_input_tokens: 1000, qa_executor_output_tokens: 200, qa_executor_turns: 12,
+  };
+  const { rows } = parseBotInsightsRows({ rows: [row] });
+  assert.equal(rows[0].qa.costUsd, 1.25);
+  assert.equal(rows[0].qa.inputTokens, 1000);
+  assert.equal(rows[0].qa.turns, 12);
+  assert.equal(rows.filter(({ qa }) => qa?.costUsd !== null).length, 1);
+  assert.equal(rows.filter(({ qa }) => (qa?.costUsd ?? 0) > 5).length, 0);
 });
 
 test("matches the two bot decisions without treating a missing result as non-approval", () => {
@@ -119,6 +134,12 @@ test("matches the two bot decisions without treating a missing result as non-app
     paired: 4, bothApproved: 1, reviewApproved: 1, qaApproved: 1, neitherApproved: 1,
     reviewDecisionOnly: 1, qaDecisionOnly: 1, noDecision: 1,
   });
+  assert.equal(overlapRowsForCohort(rows, "overlap-all").length, 7);
+  assert.equal(overlapRowsForCohort(rows, "overlap-both-approved").length, 1);
+  assert.equal(overlapRowsForCohort(rows, "overlap-review-approved").length, 1);
+  assert.equal(overlapRowsForCohort(rows, "overlap-one-decision").length, 2);
+  assert.equal(overlapRowsForCohort(rows, "overlap-no-decision").length, 1);
+  assert.equal(reviewsForCohort(rows, "all-mrs").length, 7);
 });
 
 test("risk durations include only MRs approved by both bots and preserve missing timing", () => {

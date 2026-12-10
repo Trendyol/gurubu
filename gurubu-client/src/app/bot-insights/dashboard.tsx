@@ -7,7 +7,8 @@ import {
 } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  approvalStageForCohort, approvalStages, bothApprovedRiskBandForCohort, bothApprovedRowsForCohort, filterReviews, firstApprovalTargetMinutes, mergeMonthForCohort, parseBotInsightsRows,
+  approvalStageForCohort, approvalStages, bothApprovedRiskBandForCohort, bothApprovedRowsForCohort, filterReviews, firstApprovalTargetMinutes, isOverviewCohort, mergeMonthForCohort,
+  overlapCohortTitle, overlapRowsForCohort, parseBotInsightsRows,
   reviewShortcuts, reviewsForCohort, riskBands, summarizeReviews, validDay,
   type ApprovalStage, type QaRecord, type Review, type ReviewFilters, type ReviewImport,
 } from "./review-data";
@@ -15,7 +16,9 @@ import styles from "./dashboard.module.css";
 import ReviewPerformance from "./review-performance";
 import QaPerformance from "./qa-performance";
 import BotOverview from "./bot-overview";
-import { qaOutcomeFields, qaQueues, qaRiskBandForCohort, qaRowsForCohort, qaTimingFields } from "./qa-performance-data";
+import {
+  qaExecutorFields, qaOutcomeFields, qaQueues, qaRiskBandForCohort, qaRowsForCohort, qaTimingFields,
+} from "./qa-performance-data";
 
 const tabs = [
   { key: "overview", label: "Overview", icon: IconLayoutDashboard },
@@ -27,7 +30,8 @@ type View = typeof tabs[number]["key"];
 type Location = ReviewFilters & { view: View; cohort: string };
 const initial: Location = { view: "review", from: "", to: "", project: "", cohort: "" };
 const allowedCohorts = new Set([
-  ...reviewShortcuts.map(({ key }) => key), ...riskBands.map(({ key }) => "risk-" + key), "slow-first-approval", "longest-merge",
+  ...reviewShortcuts.map(({ key }) => key), ...riskBands.map(({ key }) => "risk-" + key),
+  "slow-first-approval", "longest-merge", "all-mrs",
 ]);
 
 function readLocation(): Location {
@@ -38,7 +42,7 @@ function readLocation(): Location {
   const to = params.get("to") ?? "";
   return {
     view: view === "overview" || view === "qa" ? view : "review",
-    cohort: view === "overview" ? bothApprovedRiskBandForCohort(cohort) ? cohort : "" : (view === "qa" ? qaQueues.some(({ key }) => key === cohort) || qaRiskBandForCohort(cohort)
+    cohort: view === "overview" ? isOverviewCohort(cohort) ? cohort : "" : (view === "qa" ? cohort === "all-mrs" || qaQueues.some(({ key }) => key === cohort) || qaRiskBandForCohort(cohort)
       : allowedCohorts.has(cohort) || mergeMonthForCohort(cohort) || approvalStageForCohort(cohort)) ? cohort : "",
     project: params.get("project") ?? "",
     from: validDay(from) ? from : "",
@@ -74,10 +78,19 @@ function stageDuration(value: number | null) {
 type QaSortKey = `qa:${keyof QaRecord}`;
 type SortKey = "title" | "project" | "score" | "comments" | "approved" | "collectedAt" | "mergeHours" | ApprovalStage | QaSortKey;
 
-const qaColumns: { key: QaSortKey; label: string; type: "status" | "duration" | "count" | "reason" }[] = [
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
+const tokens = new Intl.NumberFormat("en-US");
+const qaColumns: {
+  key: QaSortKey; label: string; type: "status" | "duration" | "count" | "reason" | "currency" | "tokens";
+}[] = [
   { key: "qa:approved", label: "QA result", type: "status" },
   ...qaOutcomeFields.map(({ key, label }) => ({ key: ("qa:" + key) as QaSortKey, label, type: "count" as const })),
   ...qaTimingFields.map(({ key, label }) => ({ key: ("qa:" + key) as QaSortKey, label, type: "duration" as const })),
+  ...qaExecutorFields.map(({ key, label }) => ({
+    key: ("qa:" + key) as QaSortKey,
+    label,
+    type: (key === "costUsd" ? "currency" : key === "turns" ? "count" : "tokens") as const,
+  })),
   { key: "qa:reason", label: "Non-pass reason", type: "reason" },
 ];
 const columns: { key: SortKey; label: string }[] = [
@@ -99,8 +112,9 @@ function sortValue(row: Review, key: SortKey) {
   return row[key];
 }
 
-function ReviewList({ rows, title, onClose, showMergeDuration, showFirstApproval, isQa, initialSort }: {
-  rows: Review[]; title: string; onClose: () => void; showMergeDuration: boolean; showFirstApproval: boolean; isQa: boolean; initialSort: SortKey;
+function ReviewList({ rows, title, onClose, showMergeDuration, showFirstApproval, isQa, showQaResult, initialSort }: {
+  rows: Review[]; title: string; onClose: () => void; showMergeDuration: boolean; showFirstApproval: boolean; isQa: boolean;
+  showQaResult: boolean; initialSort: SortKey;
 }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(25);
@@ -129,9 +143,12 @@ function ReviewList({ rows, title, onClose, showMergeDuration, showFirstApproval
   const durationColumns = showMergeDuration
     ? initialSort === "firstApproval" ? [...timingColumns, mergeColumn] : [mergeColumn, ...timingColumns]
     : showFirstApproval ? [firstApprovalColumn] : [];
+  const reviewColumns = showQaResult && !isQa
+    ? [...columns.slice(0, 3), { key: "qa:approved" as const, label: "QA result" }, ...durationColumns, ...columns.slice(3)]
+    : [...columns.slice(0, 3), ...durationColumns, ...columns.slice(3)];
   const listColumns = isQa
     ? [columns[0], ...qaColumns, ...(showMergeDuration ? [mergeColumn] : []), ...columns.slice(-2)]
-    : [...columns.slice(0, 3), ...durationColumns, ...columns.slice(3)];
+    : reviewColumns;
 
   function sortBy(key: SortKey) {
     setSort(({ key: previous, ascending }) => ({
@@ -172,6 +189,8 @@ function ReviewList({ rows, title, onClose, showMergeDuration, showFirstApproval
                   {value === true ? "Approved" : value === false ? "Not approved" : "Unknown"}
                 </span>
                 : type === "duration" ? stageDuration(typeof value === "number" ? value : null)
+                : type === "currency" && typeof value === "number" ? usd.format(value)
+                : type === "tokens" && typeof value === "number" ? tokens.format(value)
                 : type === "reason" && typeof value === "string" ? <details className={styles.qaReason}>
                     <summary>View reason</summary><p>{value}</p>
                   </details>
@@ -184,6 +203,9 @@ function ReviewList({ rows, title, onClose, showMergeDuration, showFirstApproval
             <td><span className={row.approved === true ? styles.approved : styles.result}>
               {row.approved === true ? "Approved" : row.approved === false ? "Not approved" : "Unknown"}
             </span></td>
+            {showQaResult && <td><span className={row.qa?.approved === true ? styles.approved : styles.result}>
+              {row.qa?.approved === true ? "Approved" : row.qa?.approved === false ? "Not approved" : "Unknown"}
+            </span></td>}
             {durationColumns.map(({ key }) => <td key={key}>
               {key === "mergeHours" ? hours(row.mergeHours)
                 : stageDuration(key === "firstApproval" && row.approved === true ? row.firstApprovalHours : row.approvalTiming?.[key] ?? null)}
@@ -310,22 +332,30 @@ export default function Dashboard() {
   const qaQueue = isQa ? qaQueues.find(({ key }) => key === location.cohort) : undefined;
   const qaRiskBand = isQa ? qaRiskBandForCohort(location.cohort) : undefined;
   const combinedRiskBand = isOverview ? bothApprovedRiskBandForCohort(location.cohort) : undefined;
-  const list = useMemo(() => isOverview ? bothApprovedRowsForCohort(rows, location.cohort)
-    : isQa ? qaRowsForCohort(rows, location.cohort) : reviewsForCohort(rows, location.cohort),
-    [rows, location.cohort, isOverview, isQa]);
+  const list = useMemo(() => {
+    if (isOverview) {
+      if (bothApprovedRiskBandForCohort(location.cohort)) return bothApprovedRowsForCohort(rows, location.cohort);
+      if (overlapCohortTitle(location.cohort)) return overlapRowsForCohort(rows, location.cohort);
+      return [];
+    }
+    return isQa ? qaRowsForCohort(rows, location.cohort) : reviewsForCohort(rows, location.cohort);
+  }, [rows, location.cohort, isOverview, isQa]);
   const slowFirstApproval = location.cohort === "slow-first-approval";
   const longestMerge = location.cohort === "longest-merge";
   const mergeMonth = mergeMonthForCohort(location.cohort);
   const approvalStage = approvalStageForCohort(location.cohort);
-  const cohortTitle = combinedRiskBand ? "Both bots approved · " + combinedRiskBand.label : qaQueue ? qaQueue.title : qaRiskBand ? "QA by risk score · " + qaRiskBand.label : slowFirstApproval ? "First bot approval took over " + firstApprovalTargetMinutes + " minutes"
+  const overlapTitle = isOverview ? overlapCohortTitle(location.cohort) : null;
+  const cohortTitle = overlapTitle ?? (location.cohort === "all-mrs" ? "All merge requests" : combinedRiskBand ? "Both bots approved · " + combinedRiskBand.label : qaQueue ? qaQueue.title : qaRiskBand ? "QA by risk score · " + qaRiskBand.label : slowFirstApproval ? "First bot approval took over " + firstApprovalTargetMinutes + " minutes"
     : longestMerge ? "Longest merge durations"
     : mergeMonth ? "Longest merge durations · " + monthLabel.format(new Date(mergeMonth + "-01T00:00:00Z"))
     : approvalStage
       ? "Longest times · " + approvalStages.find(({ key }) => key === approvalStage)?.label
       : reviewShortcuts.find(({ key }) => key === location.cohort)?.title
     ?? riskBands.find(({ key }) => "risk-" + key === location.cohort)?.label
-    ?? "Merge requests";
+    ?? "Merge requests");
 
+  const showQaResult = isOverview && !!location.cohort;
+  const filtersDirty = !!(location.from || location.to || project);
   const isReview = location.view === "review";
   return <div className={styles.shell + " " + styles.reviewShell} data-clarity-mask="true">
     <header className={styles.header}><div className={styles.headerInner}>
@@ -367,8 +397,8 @@ export default function Dashboard() {
             onChange={(event) => navigate({ from: event.target.value })} /></label>
           <label>To (UTC)<input type="date" value={to} min={from || undefined}
             onChange={(event) => navigate({ to: event.target.value })} /></label>
-          {(location.from || location.to || project) && <button type="button" className={styles.reset}
-            onClick={() => navigate({ from: "", to: "", project: "" })}>Reset</button>}
+          <button type="button" className={styles.reset} disabled={!filtersDirty}
+            onClick={() => navigate({ from: "", to: "", project: "" })}>Reset</button>
         </div>}
       </div>
       {error && <p className={styles.error} role="alert">{error}</p>}
@@ -384,15 +414,22 @@ export default function Dashboard() {
               : "Showing the last loaded report while the new data is fetched."}</p>
           </div>
         </div>}
-        <p className={styles.context} role="status">
-          <strong>{amount(rows.length)} MRs</strong>
-          {from && to && " · " + displayDay(from) + " – " + displayDay(to)}
-          {" · Juno"}
-          {(data.rejected > 0 || data.duplicates > 0) &&
-            " · Report skipped " + amount(data.rejected) + " invalid and " + amount(data.duplicates) + " duplicate rows"}
+        <p className={styles.context}>
+          <button type="button" className={styles.contextCount} data-cohort="context-mrs"
+            title="Show all merge requests in this filter"
+            onClick={() => openCohort(isOverview ? "overlap-all" : "all-mrs", "context-mrs")}>
+            {amount(rows.length)} MRs
+          </button>
+          <span className={styles.contextMeta} role="status">
+            {from && to && " · " + displayDay(from) + " – " + displayDay(to)}
+            {" · Juno"}
+            {(data.rejected > 0 || data.duplicates > 0) &&
+              " · Report skipped " + amount(data.rejected) + " invalid and " + amount(data.duplicates) + " duplicate rows"}
+          </span>
         </p>
         {location.cohort ? <ReviewList key={location.cohort} rows={list} title={cohortTitle} onClose={closeCohort} isQa={isQa}
-          showMergeDuration={!!(combinedRiskBand || qaRiskBand || mergeMonth || approvalStage || longestMerge || slowFirstApproval) || location.cohort.startsWith("risk-") || location.cohort === "below-false"}
+          showQaResult={showQaResult}
+          showMergeDuration={!!(combinedRiskBand || qaRiskBand || mergeMonth || approvalStage || longestMerge || slowFirstApproval) || location.cohort.startsWith("risk-") || location.cohort === "below-false" || location.cohort === "overlap-both-approved" || location.cohort === "qa-high-cost" || location.cohort === "qa-has-executor"}
           showFirstApproval={data.hasFirstApprovalColumn && location.cohort.startsWith("risk-")}
           initialSort={qaQueue?.sort ?? (qaRiskBand ? "qa:firstReport" : undefined) ?? (slowFirstApproval ? "firstApproval" : approvalStage ?? (combinedRiskBand || mergeMonth || longestMerge ? "mergeHours" : "score"))} />
           : isOverview ? <BotOverview rows={rows} review={stats} openCohort={openCohort}

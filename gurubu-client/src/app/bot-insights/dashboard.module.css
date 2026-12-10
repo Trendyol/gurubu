@@ -106,9 +106,24 @@
 }
 .filters select { min-width: 135px; }
 .filters input { width: 137px; }
-.reset:hover { border-color: var(--accent); }
+.reset:hover:not(:disabled) { border-color: var(--accent); }
+.reset:disabled { visibility: hidden; pointer-events: none; }
 .context { margin: 18px 0 12px; font-size: 12px; color: var(--subtle); }
-.context strong { color: var(--ink); font-weight: 680; }
+.contextMeta { font-weight: 400; }
+.contextCount {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #8a420f;
+  font-weight: 690;
+  font-size: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+.contextCount:hover { color: #75360c; }
 .error { padding: 12px 15px; margin: 14px 0; border: 1px solid var(--edge); border-radius: 8px; background: var(--paper); }
 .error { color: #8b2635; background: #fff2f4; border-color: #eac1c7; }
 

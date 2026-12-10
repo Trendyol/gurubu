@@ -8,7 +8,27 @@ const reportFields = [
   "storefront_monorepo_qa_bot_approved_text", "qa_bot_first_report_time_hours",
   "qa_bot_last_report_time_hours", "qa_bot_first_approve_time_hours", "qa_bot_last_approve_time_hours",
   "qa_bot_pass_count", "qa_bot_fail_count", "qa_bot_mock_count", "qa_bot_block_count", "qa_bot_non_pass_reason",
+  "qa_executor_cost_usd", "qa_executor_input_tokens", "qa_executor_output_tokens", "qa_executor_turns",
 ];
+
+function executorFields(row) {
+  const metrics = row?.qa_agent_executer_metrics;
+  if (!metrics || typeof metrics !== "object" || Array.isArray(metrics)) return {};
+  const flattened = {};
+  if (typeof metrics.cost_usd === "number" && Number.isFinite(metrics.cost_usd)) {
+    flattened.qa_executor_cost_usd = metrics.cost_usd;
+  }
+  if (typeof metrics.input_tokens === "number" && Number.isFinite(metrics.input_tokens)) {
+    flattened.qa_executor_input_tokens = metrics.input_tokens;
+  }
+  if (typeof metrics.output_tokens === "number" && Number.isFinite(metrics.output_tokens)) {
+    flattened.qa_executor_output_tokens = metrics.output_tokens;
+  }
+  if (typeof metrics.turns === "number" && Number.isFinite(metrics.turns)) {
+    flattened.qa_executor_turns = metrics.turns;
+  }
+  return flattened;
+}
 
 function hasLocalAccess(req) {
   const address = req.socket.remoteAddress;
@@ -20,12 +40,13 @@ function hasLocalAccess(req) {
 function selectRow(wrapper) {
   const row = wrapper?.data;
   if (!row || typeof row !== "object" || Array.isArray(row)) return null;
-  return Object.fromEntries(reportFields.flatMap((key) => {
+  const selected = Object.fromEntries(reportFields.flatMap((key) => {
     const value = row[key];
     return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
       ? [[key, value]]
       : [];
   }));
+  return { ...selected, ...executorFields(row) };
 }
 
 router.get("/", async (req, res) => {
