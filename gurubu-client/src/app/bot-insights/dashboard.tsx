@@ -1,36 +1,31 @@
 "use client";
 
 import {
-  IconArrowDown, IconArrowLeft, IconArrowUpRight,
-  IconChecklist, IconCode, IconDatabase, IconGitMerge, IconLayoutDashboard,
+  IconArrowDown, IconArrowLeft, IconArrowUpRight, IconDatabase,
   IconLoader2, IconRefresh, IconSearch,
 } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   approvalStageForCohort, approvalStages, bothApprovedRiskBandForCohort, bothApprovedRowsForCohort, filterReviews, firstApprovalTargetMinutes, isOverviewCohort, mergeMonthForCohort,
-  overlapCohortTitle, overlapRowsForCohort, parseBotInsightsRows,
+  overlapCohortTitle, overlapRowsForCohort,
   reviewShortcuts, reviewsForCohort, riskBands, summarizeReviews, validDay,
   type ApprovalStage, type QaRecord, type Review, type ReviewFilters, type ReviewImport,
 } from "./review-data";
 import styles from "./dashboard.module.css";
 import ReviewPerformance from "./review-performance";
-import QaFindings from "./qa-findings";
-import { readFindingsQuery, writeFindingsQuery } from "./qa-findings-data";
+import BotInsightsHeader, { tabs, type View } from "./bot-insights-header";
+import BotInsightsFilters from "./bot-insights-filters";
+import { loadBotInsightsReport, useBotInsightsReportDates } from "./bot-insights-report";
+import { findingsHref, readFindingsQuery } from "./qa-findings-data";
+import QaFindingsEntry from "./qa-findings-entry";
 import QaPerformance from "./qa-performance";
 import BotOverview from "./bot-overview";
 import {
   qaExecutorFields, qaOutcomeFields, qaQueues, qaRiskBandForCohort, qaRowsForCohort, qaTimingFields,
 } from "./qa-performance-data";
 
-const tabs = [
-  { key: "overview", label: "Overview", icon: IconLayoutDashboard },
-  { key: "qa", label: "QA Bot", icon: IconChecklist },
-  { key: "review", label: "Code Review Bot", icon: IconCode },
-] as const;
-
-type View = typeof tabs[number]["key"];
-type Location = ReviewFilters & { view: View; cohort: string; findings: string };
-const initial: Location = { view: "review", from: "", to: "", project: "", cohort: "", findings: "" };
+type Location = ReviewFilters & { view: View; cohort: string };
+const initial: Location = { view: "review", from: "", to: "", project: "", cohort: "" };
 const allowedCohorts = new Set([
   ...reviewShortcuts.map(({ key }) => key), ...riskBands.map(({ key }) => "risk-" + key),
   "slow-first-approval", "longest-merge", "all-mrs",
@@ -43,7 +38,6 @@ function readLocation(): Location {
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
   return {
-    findings: readFindingsQuery(params).toString(),
     view: view === "overview" || view === "qa" ? view : "review",
     cohort: view === "overview" ? isOverviewCohort(cohort) ? cohort : "" : (view === "qa" ? cohort === "all-mrs" || qaQueues.some(({ key }) => key === cohort) || qaRiskBandForCohort(cohort)
       : allowedCohorts.has(cohort) || mergeMonthForCohort(cohort) || approvalStageForCohort(cohort)) ? cohort : "",
@@ -60,7 +54,6 @@ function locationHref(location: Location) {
   if (location.to) params.set("to", location.to);
   if (location.project) params.set("project", location.project);
   if (location.cohort) params.set("cohort", location.cohort);
-  writeFindingsQuery(params, new URLSearchParams(location.findings));
   const query = params.toString();
   return "/bot-insights" + (query ? "?" + query : "");
 }
@@ -90,10 +83,10 @@ const qaColumns: {
   { key: "qa:approved", label: "QA result", type: "status" },
   ...qaOutcomeFields.map(({ key, label }) => ({ key: ("qa:" + key) as QaSortKey, label, type: "count" as const })),
   ...qaTimingFields.map(({ key, label }) => ({ key: ("qa:" + key) as QaSortKey, label, type: "duration" as const })),
-  ...qaExecutorFields.map(({ key, label }) => ({
+  ...qaExecutorFields.map(({ key, label }): (typeof qaColumns)[number] => ({
     key: ("qa:" + key) as QaSortKey,
     label,
-    type: (key === "costUsd" ? "currency" : key === "turns" ? "count" : "tokens") as const,
+    type: key === "costUsd" ? "currency" : key === "turns" ? "count" : "tokens",
   })),
   { key: "qa:reason", label: "Non-pass reason", type: "reason" },
 ];
@@ -250,13 +243,19 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [slowLoad, setSlowLoad] = useState(false);
+  const { setDates: setReportDates } = useBotInsightsReportDates();
   const main = useRef<HTMLElement>(null);
   const activeTrigger = useRef("");
 
   useEffect(() => {
     const sync = () => {
       const next = readLocation();
-      if (new URLSearchParams(window.location.search).get("view") === "iteration") {
+      const search = new URLSearchParams(window.location.search);
+      if (next.view === "qa" && !next.cohort && window.location.hash === "#qa-findings") {
+        window.location.replace(findingsHref(readFindingsQuery(search)));
+        return;
+      }
+      if (search.get("view") === "iteration") {
         window.history.replaceState(null, "", locationHref(next));
       }
       setLocation(next);
@@ -266,12 +265,11 @@ export default function Dashboard() {
     return () => window.removeEventListener("popstate", sync);
   }, []);
 
-  function navigate(patch: Partial<Location>, replace = false) {
+  function navigate(patch: Partial<Location>) {
     const next = { ...location, ...patch };
-    const href = locationHref(next) + ("findings" in patch ? "#qa-findings" : "");
+    const href = locationHref(next);
     if (href === window.location.pathname + window.location.search + window.location.hash) return;
-    if (replace) window.history.replaceState(null, "", href);
-    else window.history.pushState(null, "", href);
+    window.history.pushState(null, "", href);
     setLocation(next);
   }
 
@@ -280,24 +278,18 @@ export default function Dashboard() {
     setSlowLoad(false);
     setError("");
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
-      if (!apiUrl) throw new Error("The Bot Insights backend is not configured.");
-      const response = await fetch(apiUrl + "/bot-insights", {
-        cache: "no-store", credentials: "include", signal,
-      });
-      const report: unknown = await response.json();
-      if (!response.ok) {
-        const message = report && typeof report === "object" && "error" in report ? report.error : null;
-        throw new Error(typeof message === "string" ? message : "Bot Insights data could not be loaded.");
+      const report = await loadBotInsightsReport(signal);
+      if (!signal?.aborted) {
+        setData(report);
+        setReportDates({ from: report.from, to: report.to });
       }
-      setData(parseBotInsightsRows(report));
     } catch (cause) {
       if (!signal?.aborted) setError(cause instanceof Error && !(cause instanceof SyntaxError)
         ? cause.message : "Juno data could not be loaded. Try refreshing.");
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [setReportDates]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -362,25 +354,15 @@ export default function Dashboard() {
   const showQaResult = isOverview && !!location.cohort;
   const filtersDirty = !!(location.from || location.to || project);
   const isReview = location.view === "review";
+  const findingsEntry = isQa && !location.cohort ? <QaFindingsEntry from={from} to={to} project={project} /> : null;
   return <div className={styles.shell + " " + styles.reviewShell} data-clarity-mask="true">
-    <header className={styles.header}><div className={styles.headerInner}>
-      <a className={styles.brand} href={locationHref({ ...location, view: "review", cohort: "" })}
-        onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-          event.preventDefault(); navigate({ view: "review", cohort: "" });
-        } }}>
-        <span><IconGitMerge size={21} /></span>Bot Insights
-      </a>
-      <nav aria-label="Bot Insights">{tabs.map(({ key, label, icon: Icon }) =>
-        <a key={key} href={locationHref({ ...location, view: key, cohort: "" })}
-          aria-current={location.view === key ? "page" : undefined}
-          onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-            event.preventDefault(); navigate({ view: key, cohort: "" });
-          } }}><Icon size={17} aria-hidden="true" />{label}</a>)}</nav>
+    <BotInsightsHeader view={location.view} hrefFor={(view) => locationHref({ ...location, view, cohort: "" })}
+      onNavigate={(view) => navigate({ view, cohort: "" })}>
       <button className={styles.primary} type="button" disabled={loading} onClick={() => void loadReport()}>
         {loading ? <IconLoader2 size={16} className={styles.spinner} aria-hidden="true" /> : <IconRefresh size={16} aria-hidden="true" />}
         {loading ? data ? "Refreshing…" : "Loading data…" : "Refresh data"}
       </button>
-    </div></header>
+    </BotInsightsHeader>
 
     <main className={styles.main} ref={main} tabIndex={-1}>
       <div className={styles.heading}>
@@ -390,28 +372,14 @@ export default function Dashboard() {
           {isQa && <p>Track QA reports, bot approvals, and test outcomes by merge request.</p>}
           {isOverview && <p>See how code review and QA results overlap on the same merge requests.</p>}
         </div>
-        {data && <div className={styles.filters}>
-          <label>Jira project<select value={project} onChange={(event) => navigate({ project: event.target.value })}>
-            <option value="">All projects</option>
-            {project && project !== "unmapped" && !data.projects.includes(project) &&
-              <option value={project}>{project}</option>}
-            {data.projects.map((key) => <option value={key} key={key}>{key}</option>)}
-            <option value="unmapped">Unmapped</option>
-          </select></label>
-          <label>From (UTC)<input type="date" value={from} max={to || undefined}
-            onChange={(event) => navigate({ from: event.target.value })} /></label>
-          <label>To (UTC)<input type="date" value={to} min={from || undefined}
-            onChange={(event) => navigate({ to: event.target.value })} /></label>
-          <button type="button" className={styles.reset} disabled={!filtersDirty}
-            onClick={() => navigate({ from: "", to: "", project: "" })}>Reset</button>
-        </div>}
+        {data && <BotInsightsFilters from={from} to={to} project={project} projects={data.projects} dirty={filtersDirty} onChange={navigate} />}
       </div>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {!data ? loading ? <ReportLoading slow={slowLoad} /> : <section className={styles.empty}>
+      {!data ? loading ? <ReportLoading slow={slowLoad} /> : <><section className={styles.empty}>
         <span className={styles.emptyIcon}><IconDatabase size={31} aria-hidden="true" /></span>
         <h2>Bot results unavailable</h2>
         <button className={styles.primary} type="button" onClick={() => void loadReport()}>Try again</button>
-      </section> : <>
+      </section>{findingsEntry}</> : <>
         {loading && <div className={styles.refreshStatus} role="status">
           <IconLoader2 size={17} className={styles.spinner} aria-hidden="true" />
           <div><strong>Refreshing data from Juno</strong>
@@ -440,13 +408,11 @@ export default function Dashboard() {
           : isOverview ? <BotOverview rows={rows} review={stats} openCohort={openCohort}
               hrefFor={(view) => locationHref({ ...location, view, cohort: "" })}
               onOpen={(view) => navigate({ view, cohort: "" })} />
-          : isQa ? <QaPerformance rows={rows} open={openCohort}
+          : isQa ? <QaPerformance rows={rows} open={openCohort} findingsEntry={findingsEntry}
               from={from < data.from ? data.from : from} to={to > data.to ? data.to : to} />
           : <ReviewPerformance rows={rows} stats={stats} open={openCohort}
               from={from < data.from ? data.from : from} to={to > data.to ? data.to : to} />}
       </>}
-      {isQa && !location.cohort && <QaFindings queryString={location.findings}
-        listSearch={locationHref(location).split("?")[1]} onChange={(findings, replace) => navigate({ findings }, replace)} />}
     </main>
   </div>;
 }

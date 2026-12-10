@@ -1,36 +1,73 @@
 "use client";
 
-import { IconChartBar, IconGitPullRequest, IconSearch } from "@tabler/icons-react";
-import { useEffect, useRef, useState, type AnchorHTMLAttributes } from "react";
-import { findingsPanel, listRequest, statuses, writeFindingsQuery, type FindingsList } from "./qa-findings-data";
+import { IconArrowLeft, IconChartBar, IconGitPullRequest, IconSearch } from "@tabler/icons-react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from "react";
+import { dashboardFilters, findingsHref, findingsPanel, listRequest, readFindingsQuery, statuses, withReportDates, type FindingsList } from "./qa-findings-data";
 import { useQaFindings } from "./use-qa-findings";
 import QaTeamOverview, { type QueryPatch } from "./qa-team-overview";
+import QaIssueTrend from "./qa-issue-trend";
 import QaMrList from "./qa-mr-list";
 import QaCategoryRanking from "./qa-category-ranking";
+import BotInsightsHeader, { type View } from "./bot-insights-header";
+import BotInsightsFilters from "./bot-insights-filters";
+import { loadBotInsightsReport, useBotInsightsReportDates } from "./bot-insights-report";
 import styles from "./dashboard.module.css";
+import performance from "./review-performance.module.css";
 import qa from "./qa-findings.module.css";
 
-export default function QaFindings({ queryString, listSearch, onChange }: {
-  queryString: string; listSearch: string; onChange: (query: string, replace?: boolean) => void;
+export function QaFindingsShell({ search = new URLSearchParams(), children, heading, filters }: {
+  search?: Pick<URLSearchParams, "get">; children: ReactNode; heading?: Ref<HTMLHeadingElement>; filters?: ReactNode;
 }) {
-  const query = new URLSearchParams(queryString);
+  function hrefFor(view: View) {
+    const filters = dashboardFilters(search);
+    if (view !== "review") filters.set("view", view);
+    return "/bot-insights" + (filters.size ? "?" + filters : "");
+  }
+  return <div className={styles.shell + " " + styles.reviewShell} data-clarity-mask="true">
+    <BotInsightsHeader view="qa" hrefFor={hrefFor} />
+    <main className={styles.main + " " + qa.page}>
+      <a className={styles.back} href={hrefFor("qa")}><IconArrowLeft size={16} aria-hidden="true" />Back to QA Bot</a>
+      <div className={styles.heading}><div>
+        <h1 ref={heading} tabIndex={-1}>Most frequent QA issues</h1>
+        <p>Compare why tests failed, were blocked, or used mocks across merged Storefront MRs.</p>
+      </div>{filters}</div>
+      {children}
+    </main>
+  </div>;
+}
+
+export default function QaFindings() {
+  const search = useSearchParams();
+  const query = readFindingsQuery(search);
   const mode = findingsPanel(query);
   const status = query.get("status") || (mode === "mrs" ? "FAILED" : "all");
-  const { data, lastData, error, retry } = useQaFindings<FindingsList>(listRequest(query), query.has("q") ? 160 : 0);
-  const section = useRef<HTMLElement>(null);
+  const { dates: reportDates, setDates: setReportDates } = useBotInsightsReportDates();
+  const [reportDatesUnavailable, setReportDatesUnavailable] = useState(false);
+  const effectiveQuery = withReportDates(query, reportDates);
+  const { data, lastData, error, retry } = useQaFindings<FindingsList>(listRequest(effectiveQuery), query.has("q") ? 160 : 0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [moreFilters, setMoreFilters] = useState(false);
-  const secondaryCount = ["category", "from", "to", "q"].filter(key => query.get(key)).length;
-  const initialAnchor = useRef(false);
+  const global = dashboardFilters(query);
+  const loadingReportDates = !reportDates && !reportDatesUnavailable;
+  const needsDefaultDates = !query.has("from") || !query.has("to");
+
   useEffect(() => {
-    initialAnchor.current = window.location.hash === "#qa-findings";
-  }, []);
-  useEffect(() => {
-    if (data && initialAnchor.current) {
-      section.current?.scrollIntoView({ block: "start", behavior: "instant" });
-      initialAnchor.current = false;
-    }
-  }, [data]);
+    if (reportDates) return;
+    const controller = new AbortController();
+    loadBotInsightsReport(controller.signal).then(({ from, to }) => {
+      if (!controller.signal.aborted) setReportDates({ from, to });
+    }).catch(() => {
+      if (!controller.signal.aborted) setReportDatesUnavailable(true);
+    });
+    return () => controller.abort();
+  }, [reportDates, setReportDates]);
+
+  function navigate(next: URLSearchParams, replace = false) {
+    const href = findingsHref(next);
+    if (href === window.location.pathname + window.location.search) return;
+    if (replace) window.history.replaceState(null, "", href);
+    else window.history.pushState(null, "", href);
+  }
 
   function nextQuery(patch: QueryPatch) {
     const next = new URLSearchParams(query);
@@ -43,75 +80,62 @@ export default function QaFindings({ queryString, listSearch, onChange }: {
     return next;
   }
   function update(patch: QueryPatch, replace = false) {
-    onChange(nextQuery(patch).toString(), replace);
+    navigate(nextQuery(patch), replace);
   }
   function link(patch: QueryPatch): AnchorHTMLAttributes<HTMLAnchorElement> {
     const next = nextQuery(patch);
-    const search = new URLSearchParams(listSearch);
-    writeFindingsQuery(search, next);
-    return { href: "/bot-insights?" + search + "#qa-findings", onClick(event) {
+    return { href: findingsHref(next), onClick(event) {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      onChange(next.toString());
+      navigate(next);
       heading.current?.focus({ preventScroll: true });
-      section.current?.scrollIntoView({ block: "start", behavior: "instant" });
+      window.scrollTo(0, 0);
     } };
   }
 
   const display = (patch: QueryPatch) => update({ ...patch, page: query.get("page") || "" });
-  const lastInView = lastData && ((lastData.pageSize === 1) === (mode === "teams")) ? lastData : undefined;
+  const lastInView = lastData && ((lastData.pageSize === 1) === (mode !== "mrs")) ? lastData : undefined;
   const visible = data ?? lastInView;
   const options = (data ?? lastData)?.options;
-  function selectFilter(key: "team" | "category", values: string[] = []) {
-    const value = query.get(key) || "";
-    return <label>{key === "team" ? "Team" : "Category"}
-      <select name={key} value={value} onChange={event => update({ [key]: event.target.value })}>
-        <option value="">{key === "team" ? "All teams" : "All categories"}</option>
-        {value && !values.includes(value) && <option>{value}</option>}
-        {values.map(option => <option key={option}>{option}</option>)}
-      </select></label>;
-  }
+  const category = query.get("category") || "";
+  const categories = options?.categories ?? [];
+  const filters = <BotInsightsFilters from={effectiveQuery.get("from") || ""} to={effectiveQuery.get("to") || ""}
+    project={global.get("project") || ""} projects={options?.projects ?? []} dirty={global.size > 0}
+    resetPending={loadingReportDates} onChange={update} />;
 
-  return <section ref={section} id="qa-findings" className={qa.section} aria-labelledby="qa-findings-heading">
-    <header className={qa.header}><div>
-      <h2 ref={heading} tabIndex={-1} id="qa-findings-heading">Team QA insights</h2>
-      <p>Where testing gets stuck across merged Storefront MRs.</p>
-    </div>
-      <nav className={qa.mode} aria-label="QA insights views">
-        <a {...link({ panel: "teams" })} aria-current={mode === "teams" ? "page" : undefined}><IconChartBar size={16} aria-hidden="true" />Team overview</a>
-        <a {...link({ panel: "mrs" })} aria-current={mode === "mrs" ? "page" : undefined}><IconGitPullRequest size={16} aria-hidden="true" />Merge requests</a>
-      </nav>
-    </header>
-    <div className={qa.filters} role="group" aria-label="QA insight filters">
-      {selectFilter("team", options?.teams)}
+  return <QaFindingsShell search={global} heading={heading} filters={filters}>
+    <nav className={qa.mode} aria-label="QA issues views">
+      <a {...link({ panel: "teams" })} aria-current={mode === "teams" ? "page" : undefined}><IconChartBar size={16} aria-hidden="true" />Team overview</a>
+      <a {...link({ panel: "mrs" })} aria-current={mode === "mrs" ? "page" : undefined}><IconGitPullRequest size={16} aria-hidden="true" />Merge requests</a>
+    </nav>
+    <div className={qa.filters} role="group" aria-label="QA issue filters">
       <label>Status<select name="status" value={status} onChange={e => update({ status: e.target.value })}>
         <option value="all">All statuses</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
-      <button type="button" className={qa.more} aria-expanded={moreFilters} aria-controls="qa-more-filters" onClick={() => setMoreFilters(!moreFilters)}>
-        {moreFilters ? "Fewer filters" : "More filters"}{secondaryCount > 0 && ` (${secondaryCount})`}
-      </button>
-      <div className={qa.extraFilters} id="qa-more-filters" data-open={moreFilters}>
-        {selectFilter("category", options?.categories)}
-        <label>Merged from (UTC)<input name="from" type="date" value={query.get("from") || ""} max={query.get("to") || undefined}
-          onChange={e => update({ from: e.target.value })} /></label>
-        <label>Merged through (UTC)<input name="to" type="date" value={query.get("to") || ""} min={query.get("from") || undefined}
-          onChange={e => update({ to: e.target.value })} /></label>
-        <label>Search findings<span className={qa.search}><IconSearch size={15} aria-hidden="true" />
+      <label>Category<select name="category" value={category} onChange={event => update({ category: event.target.value })}>
+        <option value="">All categories</option>
+        {category && !categories.includes(category) && <option>{category}</option>}
+        {categories.map(option => <option key={option}>{option}</option>)}
+      </select></label>
+      <label>Search findings<span className={qa.search}><IconSearch size={15} aria-hidden="true" />
           <input type="search" name="q" autoComplete="off" spellCheck={false} placeholder="Jira, MR or scenario…" maxLength={256} value={query.get("q") || ""}
             onChange={e => update({ q: e.target.value }, true)} /></span></label>
-      </div>
-      <button type="button" className={qa.clear} onClick={() => onChange(new URLSearchParams({ panel: mode, status: "all" }).toString())}>Clear filters</button>
+      <button type="button" className={styles.secondary + " " + qa.clear} onClick={() => update({ status: "all", category: "", q: "" })}>Clear filters</button>
     </div>
-    {error ? <div className={qa.feedback} role="alert"><p>{error}</p><button type="button" className={styles.secondary} onClick={retry}>Retry findings</button></div>
-      : !visible ? <p className={qa.feedback} role="status">Loading QA insights…</p>
+    {reportDatesUnavailable && needsDefaultDates && <p className={qa.note} role="status">Default dates are unavailable. You can set the date range manually.</p>}
+    {loadingReportDates && needsDefaultDates ? <p className={qa.feedback} role="status">Loading the default date range…</p>
+      : error ? <div className={qa.feedback} role="alert"><p>{error}</p><button type="button" className={styles.secondary} onClick={retry}>Retry findings</button></div>
+      : !visible ? <p className={qa.feedback} role="status">Loading QA issues…</p>
       : <>
         {!data && <p className={qa.updating} role="status">Updating results…</p>}
-        {visible.stale && <p className={qa.feedback} role="status">Showing the last successful index from {new Date(visible.fetchedAt).toLocaleString()}.</p>}
         <div inert={!data} aria-busy={!data} className={qa.results}>
-          {mode === "teams" && <QaTeamOverview summary={visible.summary} link={link} status={status} query={query} display={display} />}
-          {(mode === "mrs" || query.has("team")) && <QaCategoryRanking summary={visible.summary}
+          {mode === "teams" && <QaTeamOverview summary={visible.summary} link={link} status={status} />}
+          {mode === "teams" && visible.trend && <div className={performance.performance}>
+            <QaIssueTrend trend={visible.trend} category={category} status={status} />
+          </div>}
+          {(mode === "mrs" || (mode === "teams" && query.has("project"))) && <QaCategoryRanking summary={visible.summary}
             query={query} link={link} display={display} status={status} />}
-          {mode === "mrs" && <QaMrList data={visible} update={update} listSearch={listSearch} />}
+          {mode === "mrs" && <QaMrList data={visible} update={update} detailHref={(mrKey) => findingsHref(query, mrKey)} />}
         </div>
       </>}
-  </section>;
+  </QaFindingsShell>;
 }

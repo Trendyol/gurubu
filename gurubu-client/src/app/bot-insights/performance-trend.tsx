@@ -3,7 +3,7 @@
 import { IconActivity } from "@tabler/icons-react";
 import type { EChartsOption } from "echarts";
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import styles from "./review-performance.module.css";
 
 const Chart = dynamic(() => import("echarts-for-react"), {
@@ -34,16 +34,19 @@ export function formatTrendValue(value: number | null, unit: TrendUnit) {
 }
 
 export default function PerformanceTrend<Week extends { week: number }, Metric extends string>({
-  weeks, from, to, metrics, initialMetric,
+  weeks, from, to, metrics, initialMetric, presentation,
 }: {
   weeks: Week[]; from: string; to: string; metrics: Record<Metric, TrendMetric<Week>>; initialMetric: Metric;
+  presentation?: { title: string; period: string; context: string; comparison: ReactNode; note: string };
 }) {
   const [metric, setMetric] = useState(initialMetric);
   const descriptor = metrics[metric];
   const points = useMemo(() => weeks.map((week) => ({ week, value: descriptor.value(week) })), [weeks, descriptor]);
   const latest = points.filter(({ value }) => value !== null).at(-1);
   const recent = latest?.week;
-  const partial = recent && (Date.parse(from) > recent.week || Date.parse(to) < recent.week + 6 * 86_400_000);
+  const isPartial = ({ week }: Week) => Date.parse(from) > week || Date.parse(to) < week + 6 * 86_400_000;
+  const period = presentation?.period ?? "By collection week · Monday, UTC";
+  const metricKeys = Object.keys(metrics) as Metric[];
 
   const options = useMemo<EChartsOption>(() => {
     const data: [number, number | null][] = [];
@@ -55,7 +58,7 @@ export default function PerformanceTrend<Week extends { week: number }, Metric e
     return {
       animation: false,
       useUTC: true,
-      aria: { enabled: true, label: { description: descriptor.label + " by collection week. Exact values are available below the chart." } },
+      aria: { enabled: true, label: { description: `${descriptor.label}. ${period}. Exact values are available below the chart.` } },
       grid: { top: 16, bottom: 36, left: 45, right: 18 },
       tooltip: {
         trigger: "axis", confine: true,
@@ -66,6 +69,7 @@ export default function PerformanceTrend<Week extends { week: number }, Metric e
         axisLabel: { hideOverlap: true, formatter: (value: string) => value.replace(/ \d{4}$/, "") },
         axisTick: { show: false }, axisLine: { lineStyle: { color: "#dcdce1" } } },
       yAxis: { type: "value", min: 0, max: descriptor.unit === "%" ? 100 : undefined,
+        minInterval: descriptor.unit === "count" && presentation ? 1 : undefined,
         axisLabel: { formatter: descriptor.unit === "%" ? "{value}%" : descriptor.unit === "h" ? "{value} h"
           : descriptor.unit === "usd" ? "${value}" : "{value}" },
         splitLine: { lineStyle: { type: "dashed", color: "#e9e8ed" } } },
@@ -75,29 +79,32 @@ export default function PerformanceTrend<Week extends { week: number }, Metric e
         lineStyle: { width: 2, color: "#b85d16" }, areaStyle: { color: "rgba(235, 150, 65, 0.18)" },
       }],
     };
-  }, [points, descriptor]);
+  }, [points, descriptor, period, presentation]);
 
   return <section className={styles.panel}>
     <div className={styles.panelHeading}>
       <span className={styles.icon}><IconActivity size={17} aria-hidden="true" /></span>
-      <div><h2>Weekly performance</h2><p>By collection week · Monday, UTC</p></div>
+      <div><h2>{presentation?.title ?? "Weekly performance"}</h2><p>{period}</p></div>
     </div>
-    <div className={styles.switcher} role="group" aria-label="Trend metric">
-      {(Object.keys(metrics) as Metric[]).map((key) => <button type="button" key={key} aria-pressed={key === metric}
+    {metricKeys.length > 1 && <div className={styles.switcher} role="group" aria-label="Trend metric">
+      {metricKeys.map((key) => <button type="button" key={key} aria-pressed={key === metric}
         onClick={() => setMetric(key)}>{metrics[key].label}</button>)}
-    </div>
+    </div>}
+    {presentation && <p className={styles.trendContext}>{presentation.context}</p>}
     {recent ? <>
       <p className={styles.trendValue}><strong>{formatTrendValue(latest?.value ?? null, descriptor.unit)}</strong>
-        <span>{descriptor.sample(recent)} · Week of {shortDate.format(recent.week)}{partial ? " · Partial" : ""}</span></p>
+        <span>{presentation && `${descriptor.label} · `}{descriptor.sample(recent)} · Week of {shortDate.format(recent.week)}{isPartial(recent) ? " · Partial" : ""}</span></p>
+      {presentation?.comparison}
       <Chart option={options} className={styles.chart} style={{ width: "100%", height: 224 }} />
       <details className={styles.values}>
         <summary>View weekly values</summary>
         <table>
           <thead><tr><th scope="col">Week of</th><th scope="col">{descriptor.label}</th><th scope="col">Sample</th></tr></thead>
-          <tbody>{points.map(({ week, value }) => <tr key={week.week}><th scope="row">{fullDate.format(week.week)}</th>
+          <tbody>{points.map(({ week, value }) => <tr key={week.week}><th scope="row">{fullDate.format(week.week)}{presentation && isPartial(week) ? " (partial)" : ""}</th>
             <td>{formatTrendValue(value, descriptor.unit)}</td><td>{descriptor.sample(week)}</td></tr>)}</tbody>
         </table>
       </details>
     </> : <p className={styles.noValues}>No recorded values for this metric in the selected period.</p>}
+    {presentation && <p className={styles.riskNote}>{presentation.note}</p>}
   </section>;
 }

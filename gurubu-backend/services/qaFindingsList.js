@@ -2,10 +2,57 @@ const { FindingsError } = require("./qaFindings");
 
 const statuses = ["FAILED", "BLOCKED", "MOCKED"];
 const sortFields = ["iid", "title", "jiraKey", "team", "mergedAt", "findingCount"];
-const filterKeys = ["team", "category", "status", "mockUsed", "from", "to", "q"];
-const keys = new Set([...filterKeys, "sort", "direction", "page", "pageSize"]);
+const filterKeys = ["team", "project", "category", "status", "mockUsed", "from", "to", "q"];
+const keys = new Set([...filterKeys, "sort", "direction", "page", "pageSize", "weekly"]);
+const dayMs = 86_400_000;
+const weekMs = 7 * dayMs;
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const counts = () => ({ FAILED: 0, BLOCKED: 0, MOCKED: 0 });
+const jiraProject = (jiraKey) => jiraKey?.toUpperCase().match(/\b([A-Z][A-Z0-9_]*)-\d+\b/)?.[1] ?? "unmapped";
+const utcDay = (time) => new Date(time).toISOString().slice(0, 10);
+
+function monday(day) {
+  const date = new Date(day);
+  return date.getTime() - ((date.getUTCDay() + 6) % 7) * dayMs;
+}
+
+function emptyCounts() {
+  return { mrCount: 0, qaReportMrCount: 0, affectedMrCount: 0, findingCount: 0 };
+}
+
+function sumDays(days, week, from, to) {
+  const point = { week, ...emptyCounts() };
+  for (let time = from; time <= to; time += dayMs) {
+    const day = days.get(time);
+    if (!day) continue;
+    point.mrCount += day.mrCount;
+    point.qaReportMrCount += day.qaReportMrCount;
+    point.affectedMrCount += day.affectedMrCount;
+    point.findingCount += day.findingCount;
+  }
+  return point;
+}
+
+function weeklySeries(days, indexedFrom, indexedTo, filters) {
+  const from = filters.from && filters.from > indexedFrom ? filters.from : indexedFrom;
+  const to = filters.to && filters.to < indexedTo ? filters.to : indexedTo;
+  const weeks = [];
+  if (!from || !to || from > to) return { from, to, weeks };
+  const firstDay = Date.parse(from);
+  const lastDay = Date.parse(to);
+  const lastWeek = monday(to);
+  for (let week = monday(from); week <= lastWeek; week += weekMs) {
+    weeks.push(sumDays(days, week, Math.max(firstDay, week), Math.min(lastDay, week + 6 * dayMs)));
+  }
+  const sharedFrom = Math.max(lastWeek, firstDay + weekMs);
+  if (sharedFrom <= lastDay && (lastDay < lastWeek + 6 * dayMs || sharedFrom > lastWeek)) {
+    return { from, to, weeks, matchingWeekdays: {
+      from: sharedFrom, to: lastDay, previous: sumDays(days, lastWeek - weekMs, sharedFrom - weekMs, lastDay - weekMs),
+      latest: sumDays(days, lastWeek, sharedFrom, lastDay),
+    } };
+  }
+  return { from, to, weeks };
+}
 
 function invalid(field) {
   throw new FindingsError(400, "Invalid QA findings parameter: " + field + ".");
@@ -15,7 +62,7 @@ function readQuery(query) {
   for (const [key, value] of Object.entries(query)) {
     if (!keys.has(key) || typeof value !== "string" || !value.trim() || value.length > 256) invalid(key);
   }
-  const { sort = "mergedAt", direction = "desc", page = "1", pageSize = "25", ...filters } = query;
+  const { sort = "mergedAt", direction = "desc", page = "1", pageSize = "25", weekly, ...filters } = query;
   if (!sortFields.includes(sort)) invalid("sort");
   if (!["asc", "desc"].includes(direction)) invalid("direction");
   if (filters.status && !statuses.includes(filters.status)) invalid("status");
@@ -32,7 +79,8 @@ function readQuery(query) {
   if (filters.from && filters.to && filters.from > filters.to) invalid("date range");
   if (!/^[1-9]\d*$/.test(page) || Number(page) > 1_000_000) invalid("page");
   if (!/^[1-9]\d*$/.test(pageSize) || Number(pageSize) > 100) invalid("pageSize");
-  return { filters, sort, direction, page: Number(page), pageSize: Number(pageSize) };
+  if (weekly !== undefined && weekly !== "true") invalid("weekly");
+  return { filters, sort, direction, page: Number(page), pageSize: Number(pageSize), weekly: weekly === "true" };
 }
 
 function countCategory(buckets, category, mrKey, status) {
@@ -52,18 +100,30 @@ function rankCategories(buckets) {
   })).sort((a, b) => b.findingCount - a.findingCount || b.mrCount - a.mrCount || compare(a.category, b.category));
 }
 
-function listFindings(index, { filters, sort, direction, page, pageSize }) {
+function listFindings(index, { filters, sort, direction, page, pageSize, weekly }) {
   const items = [];
   const buckets = new Map();
   const teams = new Map();
+  const projects = new Set();
+  const days = new Map();
+  let indexedFrom = "";
+  let indexedTo = "";
   const summary = { mrCount: 0, qaReportMrCount: 0, mrsWithFindings: 0, findingCount: 0,
     caseFindingCount: 0, reportFindingCount: 0, mockUsedCount: 0, statusCounts: counts() };
   const needle = filters.q?.trim().toLowerCase();
   const matchesText = (...fields) => fields.some((value) => value?.toLowerCase().includes(needle));
   for (const mr of index.mrs) {
+    const project = jiraProject(mr.jiraKey);
+    if (project !== "unmapped") projects.add(project);
+    const time = (weekly || filters.from || filters.to) && mr.mergedAt ? Date.parse(mr.mergedAt) : NaN;
+    const day = Number.isFinite(time) ? utcDay(time) : "";
+    if (weekly && day) {
+      if (!indexedFrom || day < indexedFrom) indexedFrom = day;
+      if (day > indexedTo) indexedTo = day;
+    }
+    if (filters.project && project !== filters.project) continue;
     if (filters.team && mr.team !== filters.team) continue;
     if (filters.from || filters.to) {
-      const day = mr.mergedAt && new Date(mr.mergedAt).toISOString().slice(0, 10);
       if (!day || (filters.from && day < filters.from) || (filters.to && day > filters.to)) continue;
     }
     const matchesMr = !needle || matchesText(mr.mrKey, mr.jiraKey, mr.title, mr.mrUrl);
@@ -71,6 +131,15 @@ function listFindings(index, { filters, sort, direction, page, pageSize }) {
       (!filters.status || row.status === filters.status) && (!filters.category || row.category === filters.category) &&
       (filters.mockUsed === undefined || filters.mockUsed === row.mockUsed) &&
       (matchesMr || matchesText(row.findingKey, row.scenarioName, row.category)));
+    if (weekly && day) {
+      const midnight = Date.parse(day);
+      if (!days.has(midnight)) days.set(midnight, emptyCounts());
+      const point = days.get(midnight);
+      point.mrCount++;
+      if (mr.hasReport) point.qaReportMrCount++;
+      if (selected.length) point.affectedMrCount++;
+      point.findingCount += selected.length;
+    }
     if (!selected.length && (!matchesMr || filters.status || filters.category || filters.mockUsed !== undefined)) continue;
     if (!teams.has(mr.team)) teams.set(mr.team, {
       team: mr.team, mrCount: 0, mrsWithFindings: 0, findingCount: 0, categories: new Map(),
@@ -116,7 +185,9 @@ function listFindings(index, { filters, sort, direction, page, pageSize }) {
   const sign = direction === "desc" ? -1 : 1;
   items.sort((a, b) => sign * compare(value(a), value(b)) || compare(a.mrKey, b.mrKey));
   const offset = (page - 1) * pageSize;
-  return { ok: true, op: "list", schemaVersion: 1, sort: { field: sort, direction }, items: items.slice(offset, offset + pageSize), summary, options: index.options, page, pageSize,
+  return { ok: true, op: "list", schemaVersion: 1, sort: { field: sort, direction }, items: items.slice(offset, offset + pageSize), summary,
+    ...(weekly && { trend: weeklySeries(days, indexedFrom, indexedTo, filters) }),
+    options: { ...index.options, projects: [...projects].sort() }, page, pageSize,
     totalPages: Math.ceil(items.length / pageSize) };
 }
 

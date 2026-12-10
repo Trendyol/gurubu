@@ -78,7 +78,7 @@ test("filters the same finding, keeps zero-finding MRs and totals all pages befo
 
 test("ranks teams on the full match, groups repeated findings by MR and preserves tied categories and zero findings", async () => {
   const index = await createSnapshotCache(async () => ({ ...data,
-    mrs: [mrs[0], mrs[1], { ...mrs[2], team: "Platform" }],
+    mrs: [mrs[0], mrs[1], { ...mrs[2], team: "Platform", jiraKey: null }],
     findings: [...findings, { ...findings[1], scope: "case" }],
   }))();
   const list = params => listFindings(index, readQuery(params)).summary;
@@ -100,9 +100,44 @@ test("ranks teams on the full match, groups repeated findings by MR and preserve
       { category: "Fixture", findingCount: 2, mrCount: 1 },
     ] },
   ]);
+  expect(list({ project: "WEB", status: "BLOCKED", from: "2026-12-01" }).findingCount).toBe(2);
+  expect(list({ project: "unknown" }).mrCount).toBe(0);
+  expect(listFindings(index, readQuery({ project: "unmapped" }))).toMatchObject({
+    summary: { mrCount: 1, findingCount: 0 }, options: { projects: ["WEB"] },
+  });
+});
+
+test("counts filtered findings across pages by UTC merge week and retains covered zeroes and gaps", async () => {
+  const index = await createSnapshotCache(async () => ({ ...data,
+    mrs: [
+      { ...mrs[0], mergedAt: "2026-11-24T12:00:00Z" },
+      { ...mrs[1], mergedAt: "2026-11-30T01:00:00+02:00" }, // Still Sunday in UTC.
+      { ...mrs[2], mergedAt: "2026-12-07T12:00:00Z" },
+      { ...mrs[0], mrKey: "42!4", mergedAt: "2026-12-15T12:00:00Z" },
+      { ...mrs[0], mrKey: "42!5", mergedAt: "2026-12-15T12:00:00Z", jiraKey: "OTHER-5" },
+    ],
+    findings: [...findings, { ...findings[0], mrKey: "42!5" }],
+  }))();
+  const filters = { status: "FAILED", category: "Layout", project: "WEB", from: "2026-11-25", to: "2026-12-21", pageSize: "1" };
+  const list = (query) => listFindings(index, readQuery(query));
+  expect(list(filters).trend).toBeUndefined();
+  const result = list({ ...filters, weekly: "true" });
+  expect(result.summary.findingCount).toBe(1);
+  expect(list({ weekly: "true", pageSize: "1" }).trend.weeks[0].findingCount).toBe(3);
+  expect(result.trend).toMatchObject({ from: "2026-11-25", to: "2026-12-15", weeks: [
+    { week: Date.parse("2026-11-23"), mrCount: 1, qaReportMrCount: 1, affectedMrCount: 1, findingCount: 1 },
+    { week: Date.parse("2026-11-30"), mrCount: 0, qaReportMrCount: 0, affectedMrCount: 0, findingCount: 0 },
+    { week: Date.parse("2026-12-07"), mrCount: 1, qaReportMrCount: 0, affectedMrCount: 0, findingCount: 0 },
+    { week: Date.parse("2026-12-14"), mrCount: 1, qaReportMrCount: 1, affectedMrCount: 0, findingCount: 0 },
+  ] });
+  const partial = list({ weekly: "true", to: "2026-12-01" }).trend.matchingWeekdays;
+  expect(partial).toMatchObject({
+    from: Date.parse("2026-12-01"), to: Date.parse("2026-12-01"),
+    previous: { findingCount: 2, mrCount: 1 }, latest: { findingCount: 0, mrCount: 0 },
+  });
 });
 
 test.each([{ page: "0" }, { from: "2026-02-31" }, { from: "2026-12-31", to: "2026-01-01" },
-  { sort: ["title"] }, { status: "PASSED" }])("rejects invalid filters %j", (query) => {
+  { sort: ["title"] }, { status: "PASSED" }, { weekly: "yes" }])("rejects invalid filters %j", (query) => {
   expect(() => readQuery(query)).toThrow("Invalid QA findings parameter");
 });

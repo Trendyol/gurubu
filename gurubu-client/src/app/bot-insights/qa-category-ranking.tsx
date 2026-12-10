@@ -2,6 +2,7 @@ import { IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { statuses, type Counts, type FindingsList } from "./qa-findings-data";
 import type { QueryLink, QueryPatch } from "./qa-team-overview";
 import SortableHeading from "./sortable-heading";
+import styles from "./dashboard.module.css";
 import qa from "./qa-findings.module.css";
 
 const outcomeLabels = { FAILED: "Failed", BLOCKED: "Blocked", MOCKED: "Mocked" };
@@ -25,24 +26,25 @@ export default function QaCategoryRanking({ summary, query, link, display, statu
   });
   const leadingCount = summary.topCategories[0]?.findingCount || 0;
   const rows = expanded ? sorted : sorted.slice(0, 5);
-  const scope = query.get("team") || "All teams";
+  const project = query.get("project");
+  const scope = project === "unmapped" ? "Unmapped" : project ? summary.teams.length === 1 ? summary.teams[0].team || project : project : "All projects";
   function heading(key: string, label: string) {
     return <SortableHeading label={label} active={sort === key} ascending={ascending}
       onSort={() => display({ categorySort: key, categoryDirection: (key === sort ? !ascending : key === "category") ? "asc" : "desc" })} />;
   }
-  return <section className={qa.rankCard} aria-labelledby="qa-rank-heading">
-    <div className={qa.rankHeading}><div>
-      <h3 id="qa-rank-heading">Recurring categories <span>{scope}</span></h3>
+  return <section className={styles.panel} aria-labelledby="qa-rank-heading">
+    <div className={qa.cardHead}>
+      <h2 id="qa-rank-heading">Recurring categories <span className={styles.approved}>{scope}</span></h2>
       <p>{summary.findingCount} matching findings on {summary.mrsWithFindings} MRs · Each MR counts once per category.</p>
-    </div></div>
+    </div>
     {rows.length ? <>
-      <div className={qa.rankScroll} role="region" tabIndex={0} aria-label="Category ranking table">
-        <table className={qa.rankTable} aria-label="Recurring categories">
+      <div className={qa.tableScroll} role="region" tabIndex={0} aria-label="Category ranking table">
+        <table className={qa.rankTable + " " + qa.summaryTable} aria-label="Recurring categories">
           <thead><tr>{heading("category", "Category")}{heading("findingCount", "Findings")}{heading("mrCount", "Affected MRs")}<th scope="col">Outcomes</th></tr></thead>
           <tbody>{rows.map(c => <tr key={c.category} data-leading={c.findingCount === leadingCount}>
             <th scope="row"><a {...link({ panel: "mrs", category: c.category, status })} aria-label={`Show merge requests for ${c.category}`}>{c.category}</a></th>
             <td><div className={qa.frequency}><b>{c.findingCount}</b><span>{percent.format(c.findingCount / summary.findingCount)}</span>
-              <i aria-hidden="true"><i style={{ width: percent.format(c.findingCount / summary.findingCount) }} /></i></div></td>
+              <i className={qa.track} aria-hidden="true"><i style={{ width: percent.format(c.findingCount / summary.findingCount) }} /></i></div></td>
             <td>{c.mrCount}</td><td><OutcomeBadges counts={c.statusCounts} /></td>
           </tr>)}</tbody>
         </table>
@@ -50,6 +52,6 @@ export default function QaCategoryRanking({ summary, query, link, display, statu
       {sorted.length > 5 && <button type="button" className={qa.expand} aria-expanded={expanded} onClick={() => display({ expanded: expanded ? "" : "1" })}>
         {expanded ? <IconChevronUp size={15} aria-hidden="true" /> : <IconChevronDown size={15} aria-hidden="true" />}
         {expanded ? "Show 5 categories" : `Show all ${sorted.length} categories`}</button>}
-    </> : <p className={qa.rankEmpty}>No categorized findings match these filters.</p>}
+    </> : <p className={styles.listEmpty}>No categorized findings match these filters.</p>}
   </section>;
 }

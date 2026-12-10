@@ -5,14 +5,14 @@ import SortableHeading from "./sortable-heading";
 import styles from "./dashboard.module.css";
 import qa from "./qa-findings.module.css";
 
-export default function QaMrList({ data, listSearch, update }: {
-  data: FindingsList; listSearch: string; update: (patch: QueryPatch) => void;
+export default function QaMrList({ data, detailHref, update }: {
+  data: FindingsList; detailHref: (mrKey: string) => string; update: (patch: QueryPatch) => void;
 }) {
   const { page, summary } = data;
   const sort = data.sort.field;
   const ascending = data.sort.direction === "asc";
-  return <div className={qa.card}>
-    <div className={qa.cardHead}><h3>Matching merge requests</h3>
+  return <section className={styles.panel} aria-labelledby="qa-mrs-heading">
+    <div className={qa.cardHead}><h2 id="qa-mrs-heading">Matching merge requests</h2>
       <p>{summary.findingCount} findings across {summary.mrsWithFindings} of {summary.mrCount} matching MRs · {summary.mrCount - summary.mrsWithFindings} MRs without findings</p>
     </div>
     {data.items.length ? <div className={styles.tableScroll} role="region" aria-label="Matching merge requests" tabIndex={0}>
@@ -21,7 +21,7 @@ export default function QaMrList({ data, listSearch, update }: {
           ascending={ascending} onSort={() => update({ sort: key, direction: (sort === key ? !ascending :
             ["title", "jiraKey", "team"].includes(key)) ? "asc" : "desc" })} />)}</tr></thead>
         <tbody>{data.items.map((mr) => <tr key={mr.mrKey}>
-          <td><a href={"/bot-insights/qa/" + encodeURIComponent(mr.mrKey) + "?" + listSearch}>{mr.title || "MR !" + mr.iid}</a></td>
+          <td><a href={detailHref(mr.mrKey)}>{mr.title || "MR !" + mr.iid}</a></td>
           <td>!{mr.iid}</td><td>{mr.jiraKey || "Unlinked"}</td><td>{mr.team || "Unassigned"}</td><td>{mergedDay(mr.mergedAt)}</td>
           <td className={qa.mrCategories}>{mr.categoryCounts.length ? <>
             {mr.categoryCounts.slice(0, 2).map(c => <span key={c.category}>{c.category} <b>×{c.findingCount}</b></span>)}
@@ -39,5 +39,5 @@ export default function QaMrList({ data, listSearch, update }: {
         : <button className={styles.secondary} disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Previous</button>}
         <button className={styles.secondary} disabled={page >= data.totalPages} onClick={() => update({ page: String(page + 1) })}>Next</button></div>
     </nav>
-  </div>;
+  </section>;
 }
