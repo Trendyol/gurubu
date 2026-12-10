@@ -49,7 +49,7 @@ function selectRow(wrapper) {
   return { ...selected, ...executorFields(row) };
 }
 
-router.get("/", async (req, res) => {
+router.use((req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   if (!hasLocalAccess(req) && process.env.BOT_INSIGHTS_PRIVATE_INGRESS !== "1") {
     return res.status(403).json({ error: "Bot Insights requires authenticated access." });
@@ -59,6 +59,12 @@ router.get("/", async (req, res) => {
     return res.status(403).json({ error: "Cross-origin access is unavailable." });
   }
 
+  next();
+});
+
+router.use("/qa-findings", require("./qaFindingsRoutes"));
+
+router.get("/", async (req, res) => {
   const baseUrl = process.env.TYAI_BASE_URL?.trim();
   const token = process.env.BOT_INSIGHTS_JUNO_TOKEN?.trim();
   const workflowId = process.env.BOT_INSIGHTS_JUNO_WORKFLOW_ID?.trim();

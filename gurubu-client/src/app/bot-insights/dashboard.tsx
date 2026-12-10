@@ -14,6 +14,8 @@ import {
 } from "./review-data";
 import styles from "./dashboard.module.css";
 import ReviewPerformance from "./review-performance";
+import QaFindings from "./qa-findings";
+import { readFindingsQuery, writeFindingsQuery } from "./qa-findings-data";
 import QaPerformance from "./qa-performance";
 import BotOverview from "./bot-overview";
 import {
@@ -27,8 +29,8 @@ const tabs = [
 ] as const;
 
 type View = typeof tabs[number]["key"];
-type Location = ReviewFilters & { view: View; cohort: string };
-const initial: Location = { view: "review", from: "", to: "", project: "", cohort: "" };
+type Location = ReviewFilters & { view: View; cohort: string; findings: string };
+const initial: Location = { view: "review", from: "", to: "", project: "", cohort: "", findings: "" };
 const allowedCohorts = new Set([
   ...reviewShortcuts.map(({ key }) => key), ...riskBands.map(({ key }) => "risk-" + key),
   "slow-first-approval", "longest-merge", "all-mrs",
@@ -41,6 +43,7 @@ function readLocation(): Location {
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
   return {
+    findings: readFindingsQuery(params).toString(),
     view: view === "overview" || view === "qa" ? view : "review",
     cohort: view === "overview" ? isOverviewCohort(cohort) ? cohort : "" : (view === "qa" ? cohort === "all-mrs" || qaQueues.some(({ key }) => key === cohort) || qaRiskBandForCohort(cohort)
       : allowedCohorts.has(cohort) || mergeMonthForCohort(cohort) || approvalStageForCohort(cohort)) ? cohort : "",
@@ -57,6 +60,7 @@ function locationHref(location: Location) {
   if (location.to) params.set("to", location.to);
   if (location.project) params.set("project", location.project);
   if (location.cohort) params.set("cohort", location.cohort);
+  writeFindingsQuery(params, new URLSearchParams(location.findings));
   const query = params.toString();
   return "/bot-insights" + (query ? "?" + query : "");
 }
@@ -262,11 +266,12 @@ export default function Dashboard() {
     return () => window.removeEventListener("popstate", sync);
   }, []);
 
-  function navigate(patch: Partial<Location>) {
+  function navigate(patch: Partial<Location>, replace = false) {
     const next = { ...location, ...patch };
-    const href = locationHref(next);
-    if (href === window.location.pathname + window.location.search) return;
-    window.history.pushState(null, "", href);
+    const href = locationHref(next) + ("findings" in patch ? "#qa-findings" : "");
+    if (href === window.location.pathname + window.location.search + window.location.hash) return;
+    if (replace) window.history.replaceState(null, "", href);
+    else window.history.pushState(null, "", href);
     setLocation(next);
   }
 
@@ -440,6 +445,8 @@ export default function Dashboard() {
           : <ReviewPerformance rows={rows} stats={stats} open={openCohort}
               from={from < data.from ? data.from : from} to={to > data.to ? data.to : to} />}
       </>}
+      {isQa && !location.cohort && <QaFindings queryString={location.findings}
+        listSearch={locationHref(location).split("?")[1]} onChange={(findings, replace) => navigate({ findings }, replace)} />}
     </main>
   </div>;
 }
