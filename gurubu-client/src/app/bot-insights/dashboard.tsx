@@ -15,7 +15,7 @@ import styles from "./dashboard.module.css";
 import ReviewPerformance from "./review-performance";
 import BotInsightsHeader, { tabs, type View } from "./bot-insights-header";
 import BotInsightsFilters from "./bot-insights-filters";
-import { loadBotInsightsReport, useBotInsightsReportDates } from "./bot-insights-report";
+import { getCachedBotInsightsReport, loadBotInsightsReport, useBotInsightsReportDates } from "./bot-insights-report";
 import { findingsHref, readFindingsQuery } from "./qa-findings-data";
 import QaFindingsEntry from "./qa-findings-entry";
 import QaPerformance from "./qa-performance";
@@ -239,9 +239,9 @@ function ReportLoading({ slow }: { slow: boolean }) {
 
 export default function Dashboard() {
   const [location, setLocation] = useState<Location>(initial);
-  const [data, setData] = useState<ReviewImport | null>(null);
+  const [data, setData] = useState<ReviewImport | null>(() => getCachedBotInsightsReport());
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => getCachedBotInsightsReport() === null);
   const [slowLoad, setSlowLoad] = useState(false);
   const { setDates: setReportDates } = useBotInsightsReportDates();
   const main = useRef<HTMLElement>(null);
@@ -273,12 +273,13 @@ export default function Dashboard() {
     setLocation(next);
   }
 
-  const loadReport = useCallback(async (signal?: AbortSignal) => {
+  const loadReport = useCallback(async (signal?: AbortSignal, force = false) => {
+    if (!force && getCachedBotInsightsReport()) return;
     setLoading(true);
     setSlowLoad(false);
     setError("");
     try {
-      const report = await loadBotInsightsReport(signal);
+      const report = await loadBotInsightsReport(signal, force);
       if (!signal?.aborted) {
         setData(report);
         setReportDates({ from: report.from, to: report.to });
@@ -358,7 +359,7 @@ export default function Dashboard() {
   return <div className={styles.shell + " " + styles.reviewShell} data-clarity-mask="true">
     <BotInsightsHeader view={location.view} hrefFor={(view) => locationHref({ ...location, view, cohort: "" })}
       onNavigate={(view) => navigate({ view, cohort: "" })}>
-      <button className={styles.primary} type="button" disabled={loading} onClick={() => void loadReport()}>
+      <button className={styles.primary} type="button" disabled={loading} onClick={() => void loadReport(undefined, true)}>
         {loading ? <IconLoader2 size={16} className={styles.spinner} aria-hidden="true" /> : <IconRefresh size={16} aria-hidden="true" />}
         {loading ? data ? "Refreshing…" : "Loading data…" : "Refresh data"}
       </button>
@@ -378,13 +379,12 @@ export default function Dashboard() {
       {!data ? loading ? <ReportLoading slow={slowLoad} /> : <><section className={styles.empty}>
         <span className={styles.emptyIcon}><IconDatabase size={31} aria-hidden="true" /></span>
         <h2>Bot results unavailable</h2>
-        <button className={styles.primary} type="button" onClick={() => void loadReport()}>Try again</button>
+        <button className={styles.primary} type="button" onClick={() => void loadReport(undefined, true)}>Try again</button>
       </section>{findingsEntry}</> : <>
-        {loading && <div className={styles.refreshStatus} role="status">
+        {loading && slowLoad && <div className={styles.refreshStatus} role="status">
           <IconLoader2 size={17} className={styles.spinner} aria-hidden="true" />
           <div><strong>Refreshing data from Juno</strong>
-            <p>{slowLoad ? "Juno is still responding. The last loaded report remains visible."
-              : "Showing the last loaded report while the new data is fetched."}</p>
+            <p>Juno is taking a while. The last loaded report remains visible.</p>
           </div>
         </div>}
         <p className={styles.context}>

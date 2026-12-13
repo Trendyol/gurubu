@@ -2,9 +2,10 @@
 
 import { IconArrowLeft, IconChartBar, IconGitPullRequest, IconSearch } from "@tabler/icons-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from "react";
 import { dashboardFilters, findingsHref, findingsPanel, listRequest, readFindingsQuery, statuses, withReportDates, type FindingsList } from "./qa-findings-data";
-import { useQaFindings } from "./use-qa-findings";
+import { readQaFindingsCache, useQaFindings } from "./use-qa-findings";
 import QaTeamOverview, { type QueryPatch } from "./qa-team-overview";
 import QaIssueTrend from "./qa-issue-trend";
 import QaMrList from "./qa-mr-list";
@@ -27,7 +28,7 @@ export function QaFindingsShell({ search = new URLSearchParams(), children, head
   return <div className={styles.shell + " " + styles.reviewShell} data-clarity-mask="true">
     <BotInsightsHeader view="qa" hrefFor={hrefFor} />
     <main className={styles.main + " " + qa.page}>
-      <a className={styles.back} href={hrefFor("qa")}><IconArrowLeft size={16} aria-hidden="true" />Back to QA Bot</a>
+      <Link className={styles.back} href={hrefFor("qa")}><IconArrowLeft size={16} aria-hidden="true" />Back to QA Bot</Link>
       <div className={styles.heading}><div>
         <h1 ref={heading} tabIndex={-1}>Most frequent QA issues</h1>
         <p>Compare why tests failed, were blocked, or used mocks across merged Storefront MRs.</p>
@@ -39,17 +40,36 @@ export function QaFindingsShell({ search = new URLSearchParams(), children, head
 
 export default function QaFindings() {
   const search = useSearchParams();
-  const query = readFindingsQuery(search);
+  const [query, setQuery] = useState(() => readFindingsQuery(search));
   const mode = findingsPanel(query);
   const status = query.get("status") || (mode === "mrs" ? "FAILED" : "all");
   const { dates: reportDates, setDates: setReportDates } = useBotInsightsReportDates();
   const [reportDatesUnavailable, setReportDatesUnavailable] = useState(false);
-  const effectiveQuery = withReportDates(query, reportDates);
-  const { data, lastData, error, retry } = useQaFindings<FindingsList>(listRequest(effectiveQuery), query.has("q") ? 160 : 0);
   const heading = useRef<HTMLHeadingElement>(null);
   const global = dashboardFilters(query);
   const loadingReportDates = !reportDates && !reportDatesUnavailable;
   const needsDefaultDates = !query.has("from") || !query.has("to");
+  const findingsReady = !needsDefaultDates || !!reportDates || reportDatesUnavailable;
+  const queryKey = query.toString();
+  const requestPath = useMemo(() => {
+    if (!findingsReady) return "";
+    return listRequest(withReportDates(query, reportDates));
+  }, [findingsReady, queryKey, reportDates?.from, reportDates?.to]);
+  const { data, error, retry } = useQaFindings<FindingsList>(
+    requestPath, query.has("q") ? 160 : 0, findingsReady && !!requestPath,
+  );
+
+  const searchKey = search.toString();
+  useEffect(() => {
+    if (searchKey !== window.location.search.replace(/^\?/, "")) return;
+    setQuery(readFindingsQuery(new URLSearchParams(searchKey)));
+  }, [searchKey]);
+
+  useEffect(() => {
+    const onPopState = () => setQuery(readFindingsQuery(new URLSearchParams(window.location.search)));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     if (reportDates) return;
@@ -65,6 +85,7 @@ export default function QaFindings() {
   function navigate(next: URLSearchParams, replace = false) {
     const href = findingsHref(next);
     if (href === window.location.pathname + window.location.search) return;
+    setQuery(new URLSearchParams(next));
     if (replace) window.history.replaceState(null, "", href);
     else window.history.pushState(null, "", href);
   }
@@ -94,12 +115,12 @@ export default function QaFindings() {
   }
 
   const display = (patch: QueryPatch) => update({ ...patch, page: query.get("page") || "" });
-  const lastInView = lastData && ((lastData.pageSize === 1) === (mode !== "mrs")) ? lastData : undefined;
-  const visible = data ?? lastInView;
-  const options = (data ?? lastData)?.options;
+  const visible = data ?? readQaFindingsCache<FindingsList>(requestPath);
+  const options = visible?.options;
   const category = query.get("category") || "";
   const categories = options?.categories ?? [];
-  const filters = <BotInsightsFilters from={effectiveQuery.get("from") || ""} to={effectiveQuery.get("to") || ""}
+  const datedQuery = withReportDates(query, reportDates);
+  const filters = <BotInsightsFilters from={datedQuery.get("from") || ""} to={datedQuery.get("to") || ""}
     project={global.get("project") || ""} projects={options?.projects ?? []} dirty={global.size > 0}
     resetPending={loadingReportDates} onChange={update} />;
 

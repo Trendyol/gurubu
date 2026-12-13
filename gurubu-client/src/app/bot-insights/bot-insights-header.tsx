@@ -1,4 +1,5 @@
 import { IconChecklist, IconCode, IconGitMerge, IconLayoutDashboard } from "@tabler/icons-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import styles from "./dashboard.module.css";
 
@@ -22,10 +23,10 @@ export default function BotInsightsHeader({ view, hrefFor, onNavigate, children 
   }
 
   return <header className={styles.header}><div className={styles.headerInner}>
-    <a className={styles.brand} {...link("review")}><span><IconGitMerge size={21} aria-hidden="true" /></span>Bot Insights</a>
+    <Link className={styles.brand} {...link("review")}><span><IconGitMerge size={21} aria-hidden="true" /></span>Bot Insights</Link>
     <nav aria-label="Bot Insights">{tabs.map(({ key, label, icon: Icon }) =>
-      <a key={key} {...link(key)} aria-current={view === key ? onNavigate ? "page" : "true" : undefined}>
-        <Icon size={17} aria-hidden="true" />{label}</a>)}</nav>
+      <Link key={key} {...link(key)} aria-current={view === key ? onNavigate ? "page" : "true" : undefined}>
+        <Icon size={17} aria-hidden="true" />{label}</Link>)}</nav>
     {children}
   </div></header>;
 }
