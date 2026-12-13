@@ -1,7 +1,7 @@
 "use client";
 
 import { IconArrowRight, IconChartBar, IconChecklist, IconClock, IconGitMerge, IconShield } from "@tabler/icons-react";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import PerformanceTrend, { formatTrendValue as format, type TrendMetric } from "./performance-trend";
 import { qaPerformanceByRisk, qaQueues, qaRowsForCohort, summarizeQaPerformance, weeklyQaPerformance } from "./qa-performance-data";
 import type { Review } from "./review-data";
@@ -92,8 +92,8 @@ function QaRiskPerformance({ rows, open }: { rows: Review[]; open: (cohort: stri
   </section>;
 }
 
-export default function QaPerformance({ rows, from, to, open }: {
-  rows: Review[]; from: string; to: string; open: (cohort: string) => void;
+export default function QaPerformance({ rows, from, to, open, findingsEntry }: {
+  rows: Review[]; from: string; to: string; open: (cohort: string) => void; findingsEntry: ReactNode;
 }) {
   const qa = useMemo(() => summarizeQaPerformance(rows), [rows]);
   const weeks = useMemo(() => weeklyQaPerformance(rows), [rows]);
@@ -132,6 +132,7 @@ export default function QaPerformance({ rows, from, to, open }: {
       </section>
       <PerformanceTrend weeks={weeks} from={from} to={to} metrics={metrics} initialMetric="firstReport" />
     </div>
+    {findingsEntry}
     <div className={styles.split}>
       <section className={styles.panel}>
         <div className={styles.panelHeading}>

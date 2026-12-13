@@ -70,7 +70,6 @@ function summarize(records: QaRecord[]) {
     firstReport: durationStats(records.map(({ firstReport }) => firstReport)),
     firstApproval: durationStats(records.map(({ firstApproval }) => firstApproval)),
     executor: {
-      count: costs.length,
       totalUsd: costs.length ? costTotal : null,
       ...durationStats(costs),
     },
