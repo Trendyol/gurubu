@@ -25,6 +25,10 @@ class TtlCache {
   has(key) {
     return this.get(key) !== undefined;
   }
+
+  delete(key) {
+    this.map.delete(key);
+  }
 }
 
 module.exports = TtlCache;
