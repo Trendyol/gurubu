@@ -22,8 +22,11 @@ type EstimateState = {
   reasoning?: string[];
 };
 
+const GUIDE_STATUS_POLL_MS = 15000;
+
 const AgentEstimateCard = (_props: Props) => {
-  const { groomingInfo, agentGuideStatus, userInfo } = useGroomingRoom();
+  const { groomingInfo, agentGuideStatus, setAgentGuideStatus, userInfo } =
+    useGroomingRoom();
   const [estimateState, setEstimateState] = useState<EstimateState | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -44,6 +47,38 @@ const AgentEstimateCard = (_props: Props) => {
   const resultsShown = Boolean(groomingInfo.isResultShown);
   const canEstimate =
     agentEstimationActive && isPlanningPoker && !!selectedIssue && !!projectKey;
+
+  useEffect(() => {
+    if (!agentEstimationActive || !isPlanningPoker || !projectKey) {
+      return;
+    }
+    if (agentGuideStatus !== "preparing") {
+      return;
+    }
+
+    let cancelled = false;
+
+    const pollGuide = async () => {
+      const status = await agentEstimationService.prepareSkill(projectKey);
+      if (!cancelled && status === "ready") {
+        setAgentGuideStatus("ready");
+      }
+    };
+
+    void pollGuide();
+    const intervalId = window.setInterval(pollGuide, GUIDE_STATUS_POLL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [
+    agentEstimationActive,
+    agentGuideStatus,
+    isPlanningPoker,
+    projectKey,
+    setAgentGuideStatus,
+  ]);
 
   useEffect(() => {
     if (!canEstimate || !selectedIssue) {
@@ -85,6 +120,7 @@ const AgentEstimateCard = (_props: Props) => {
       controller.abort();
     };
   }, [
+    agentGuideStatus,
     canEstimate,
     projectKey,
     selectedIssue?.key,
@@ -99,10 +135,12 @@ const AgentEstimateCard = (_props: Props) => {
   const showReady =
     estimateState?.status === "ready" &&
     typeof estimateState.estimation === "number";
+  const isEstimateLoading = estimateState?.status === "loading";
   const showGuidePending =
     !showReady &&
-    (agentGuideStatus === "preparing" ||
-      estimateState?.status === "preparing");
+    !isEstimateLoading &&
+    (estimateState?.status === "preparing" ||
+      agentGuideStatus === "preparing");
   const showFailed = !showReady && !showGuidePending && estimateState?.status === "failed";
 
   return (
@@ -145,11 +183,11 @@ const AgentEstimateCard = (_props: Props) => {
           </>
         ) : showGuidePending ? (
           <p className="agent-estimate-card__message">
-            Puanlama rehberi oluştuğunda kullanılabilecek.
+            Available once the estimation guide has been created.
           </p>
         ) : showFailed ? (
           <p className="agent-estimate-card__message agent-estimate-card__message--error">
-            Tahmin alınamadı
+            Could not load the AI estimate
           </p>
         ) : (
           <div className="agent-estimate-card__preparing">

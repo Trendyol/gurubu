@@ -1,4 +1,6 @@
 const TtlCache = require("./ttlCache");
+const agentGatewayClient = require("./agentGatewayClient");
+const { buildEstimationKickoffMessage } = require("./estimationKickoffMessage");
 
 const DEFAULT_TTL_MS = 45 * 60 * 1000;
 
@@ -13,13 +15,50 @@ class WorkspaceKickoffClient {
   }
 
   async once(projectKey) {
-    if (this.started.has(projectKey)) {
+    const key = String(projectKey || "")
+      .trim()
+      .toUpperCase();
+
+    if (!key) {
+      return { started: false, reason: "invalid_project_key" };
+    }
+
+    if (this.started.has(key)) {
       return { started: false, reason: "already_started" };
     }
 
-    this.started.set(projectKey, true, this.ttlMs());
+    if (!agentGatewayClient.isConfigured()) {
+      return { started: false, reason: "not_configured" };
+    }
 
-    return { started: true, reason: "stub" };
+    this.started.set(key, true, this.ttlMs());
+    this.dispatch(key);
+
+    return { started: true, reason: "dispatched" };
+  }
+
+  dispatch(projectKey) {
+    const message = buildEstimationKickoffMessage(projectKey);
+    const sessionId = agentGatewayClient.buildSessionId(projectKey);
+
+    agentGatewayClient
+      .chatSync({ message, sessionId })
+      .then((result) => {
+        console.log(
+          "[agent-estimation] workspace kickoff finished",
+          projectKey,
+          result.sessionId,
+          result.taskId || ""
+        );
+      })
+      .catch((error) => {
+        this.started.delete(projectKey);
+        console.error(
+          "[agent-estimation] workspace kickoff failed",
+          projectKey,
+          error.message
+        );
+      });
   }
 }
 
