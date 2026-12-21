@@ -2,6 +2,20 @@ export const currentThreshold = 40;
 export const firstApprovalTargetMinutes = 30;
 const firstApprovalTargetHours = firstApprovalTargetMinutes / 60;
 
+export const storyPointBands = [
+  { key: "0-5", label: "0.5" },
+  { key: "1", label: "1" },
+  { key: "2", label: "2" },
+  { key: "3", label: "3" },
+  { key: "5", label: "5" },
+  { key: "8", label: "8" },
+  { key: "13-plus", label: "13+" },
+  { key: "other", label: "Other" },
+  { key: "unknown", label: "Unknown story point" },
+] as const;
+
+export type StoryPointBandKey = typeof storyPointBands[number]["key"];
+
 export const riskBands = [
   { key: "0-20", label: "0–20", max: 20 },
   { key: "21-39", label: "Over 20 to below 40", max: 40 },
@@ -49,6 +63,7 @@ export type Review = {
   date: string;
   project: string | null;
   score: number | null;
+  storyPoint: number | null;
   comments: number | null;
   approved: boolean | null;
   mergeHours: number | null;
@@ -232,6 +247,7 @@ function normalizeReviewRows(records: (RawReviewRow | null)[], fields: Set<strin
       date: new Date(collectedAt).toISOString().slice(0, 10),
       project: get("jira_issue_key").toUpperCase().match(/\b([A-Z][A-Z0-9_]*)-\d+\b/)?.[1] ?? null,
       score: measure(get("risk_score")),
+      storyPoint: measure(get("story_point")),
       comments: countCell(get("human_comment_count")),
       approved: approval,
       qa: qaRecord(get),
@@ -259,6 +275,21 @@ function bandFor(score: number | null) {
   return riskBands.find(({ max }) => max !== null && score < max)?.key ?? "unknown";
 }
 
+const fibonacciStoryPoints = [0.5, 1, 2, 3, 5, 8] as const;
+
+export function storyPointBandFor(value: number | null): StoryPointBandKey {
+  if (value === null) return "unknown";
+  if (value >= 13) return "13-plus";
+  const match = fibonacciStoryPoints.find((point) => Math.abs(value - point) < 1e-9);
+  if (match === 0.5) return "0-5";
+  if (match !== undefined) return String(match) as StoryPointBandKey;
+  return "other";
+}
+
+export function storyPointBandForCohort(cohort: string) {
+  return storyPointBands.find(({ key }) => cohort === "story-" + key);
+}
+
 export function mergeMonthForCohort(cohort: string) {
   return /^merge-([0-9]{4}-(?:0[1-9]|1[0-2]))$/.exec(cohort)?.[1] ?? null;
 }
@@ -281,7 +312,11 @@ export function reviewsForCohort(rows: Review[], cohort: string) {
     case "slow-first-approval": return rows.filter(({ approved, firstApprovalHours }) =>
       approved === true && firstApprovalHours !== null && firstApprovalHours > firstApprovalTargetHours);
     case "longest-merge": return rows.filter(({ approved, mergeHours }) => approved === true && mergeHours !== null);
-    default: return rows.filter(({ score }) => cohort === "risk-" + bandFor(score));
+    default: {
+      const storyBand = storyPointBandForCohort(cohort);
+      if (storyBand) return rows.filter(({ storyPoint }) => storyPointBandFor(storyPoint) === storyBand.key);
+      return rows.filter(({ score }) => cohort === "risk-" + bandFor(score));
+    }
   }
 }
 
@@ -319,6 +354,58 @@ export function collectionWeek(date: string) {
   return start.getTime() - ((start.getUTCDay() + 6) % 7) * utcDay;
 }
 
+export type ReviewWeekStats = {
+  total: number;
+  approved: number;
+  notApproved: number;
+  decisions: number;
+  first: number;
+  within30: number;
+  merge: ReturnType<typeof durationStats>;
+  mergeNotApproved: ReturnType<typeof durationStats>;
+  /** Merge time for any MR with `merge_duration_hours`, regardless of bot approval. */
+  mergeTimed: ReturnType<typeof durationStats>;
+};
+
+/** MR count divided by median merge duration (MRs per median merge hour). */
+export function mrsPerMedianMergeHour(stats: Pick<ReviewWeekStats, "total" | "mergeTimed">) {
+  if (stats.total <= 0) return null;
+  const median = stats.mergeTimed.median;
+  if (median === null || median <= 0) return null;
+  return stats.total / median;
+}
+
+/** MR count divided by average merge duration (MRs per average merge hour). */
+export function mrsPerAverageMergeHour(stats: Pick<ReviewWeekStats, "total" | "mergeTimed">) {
+  if (stats.total <= 0) return null;
+  const average = stats.mergeTimed.average;
+  if (average === null || average <= 0) return null;
+  return stats.total / average;
+}
+
+function mergeDurationStats(bucket: Review[], approved: boolean) {
+  return durationStats(
+    bucket.filter((row) => row.approved === approved).map(({ mergeHours }) => mergeHours),
+  );
+}
+
+function reviewWeekStats(bucket: Review[]): ReviewWeekStats {
+  const approved = bucket.filter(({ approved }) => approved === true);
+  const notApproved = bucket.filter(({ approved }) => approved === false);
+  const first = approved.flatMap(({ firstApprovalHours }) => firstApprovalHours === null ? [] : [firstApprovalHours]);
+  return {
+    total: bucket.length,
+    approved: approved.length,
+    notApproved: notApproved.length,
+    decisions: bucket.filter(({ approved }) => approved !== null).length,
+    first: first.length,
+    within30: first.filter((hours) => hours <= firstApprovalTargetHours).length,
+    merge: mergeDurationStats(bucket, true),
+    mergeNotApproved: mergeDurationStats(bucket, false),
+    mergeTimed: durationStats(bucket.map(({ mergeHours }) => mergeHours)),
+  };
+}
+
 export function weeklyReviewPerformance(rows: Review[]) {
   const weeks = new Map<number, Review[]>();
   for (const row of rows) {
@@ -327,20 +414,37 @@ export function weeklyReviewPerformance(rows: Review[]) {
     bucket.push(row);
     weeks.set(week, bucket);
   }
-  return [...weeks.entries()].sort(([a], [b]) => a - b).map(([week, bucket]) => {
-    const approved = bucket.filter(({ approved }) => approved === true);
-    const first = approved.flatMap(({ firstApprovalHours }) => firstApprovalHours === null ? [] : [firstApprovalHours]);
-    const merge = durationStats(approved.map(({ mergeHours }) => mergeHours));
-    return {
-      week,
-      total: bucket.length,
-      approved: approved.length,
-      decisions: bucket.filter(({ approved }) => approved !== null).length,
-      first: first.length,
-      within30: first.filter((hours) => hours <= firstApprovalTargetHours).length,
-      merge,
-    };
-  });
+  return [...weeks.entries()].sort(([a], [b]) => a - b).map(([week, bucket]) => ({
+    week,
+    ...reviewWeekStats(bucket),
+  }));
+}
+
+export type StoryPointWeekTrend = {
+  week: number;
+  bands: Record<StoryPointBandKey, ReviewWeekStats>;
+};
+
+/** Story-point weekly merge stats for MRs with QA data in the export. */
+export function weeklyQaPerformanceByStoryPoint(rows: Review[]) {
+  return weeklyReviewPerformanceByStoryPoint(rows.filter((row) => row.qa !== null));
+}
+
+export function weeklyReviewPerformanceByStoryPoint(rows: Review[]): StoryPointWeekTrend[] {
+  const weeks = new Map<number, Review[]>();
+  for (const row of rows) {
+    const week = collectionWeek(row.date);
+    const bucket = weeks.get(week) ?? [];
+    bucket.push(row);
+    weeks.set(week, bucket);
+  }
+  return [...weeks.entries()].sort(([a], [b]) => a - b).map(([week, bucket]) => ({
+    week,
+    bands: Object.fromEntries(storyPointBands.map(({ key }) => [
+      key,
+      reviewWeekStats(bucket.filter((row) => storyPointBandFor(row.storyPoint) === key)),
+    ])) as Record<StoryPointBandKey, ReviewWeekStats>,
+  }));
 }
 
 export function bothApprovedRiskBandForCohort(cohort: string) {
