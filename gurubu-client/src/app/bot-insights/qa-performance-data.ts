@@ -1,4 +1,6 @@
-import { collectionWeek, durationStats, reviewsForCohort, riskBands, type QaRecord, type Review } from "./review-data";
+import {
+  collectionWeek, durationStats, reviewsForCohort, riskBands, storyPointBands, type QaRecord, type Review,
+} from "./review-data.ts";
 
 export const qaOutcomeFields = [
   { key: "passed", label: "Pass" },
@@ -37,13 +39,36 @@ export function qaRiskBandForCohort(cohort: string) {
   return riskBands.find(({ key }) => cohort === "qa-risk-" + key);
 }
 
+export function qaStoryBandForCohort(cohort: string) {
+  return storyPointBands.find(({ key }) => cohort === "qa-story-" + key);
+}
+
 function hasExecutorCost(qa: QaRecord | null | undefined) {
   return qa !== null && qa !== undefined && qa.costUsd !== null;
 }
 
+export function hasQaData(row: Review) {
+  return row.qa !== null;
+}
+
+export function reviewsWithQaData(rows: Review[]) {
+  return rows.filter(hasQaData);
+}
+
+export function hasRecordedQaReport(row: Review) {
+  const qa = row.qa;
+  return qa !== null && (qa.firstReport !== null || qa.lastReport !== null);
+}
+
+export function reviewsWithRecordedQaReport(rows: Review[]) {
+  return rows.filter(hasRecordedQaReport);
+}
+
 export function qaRowsForCohort(rows: Review[], cohort: string) {
-  const band = qaRiskBandForCohort(cohort);
-  if (band) return reviewsForCohort(rows, "risk-" + band.key).filter(({ qa }) => qa !== null);
+  const riskBand = qaRiskBandForCohort(cohort);
+  if (riskBand) return reviewsForCohort(rows, "risk-" + riskBand.key).filter(({ qa }) => qa !== null);
+  const storyBand = qaStoryBandForCohort(cohort);
+  if (storyBand) return reviewsForCohort(rows, "story-" + storyBand.key).filter(({ qa }) => qa !== null);
   switch (cohort) {
     case "all-mrs": return rows;
     case "qa-blocked": return rows.filter(({ qa }) => (qa?.blocked ?? 0) > 0);
@@ -92,19 +117,25 @@ export function summarizeQaPerformance(rows: Review[]) {
   };
 }
 
+function qaPerformanceBand(rows: Review[], cohort: string, label: string) {
+  const matches = qaRowsForCohort(rows, cohort);
+  const records = qaRecords(matches);
+  const approvedMerge = durationStats(matches.filter(({ qa }) => qa?.approved === true).map(({ mergeHours }) => mergeHours));
+  const mergeTimed = durationStats(matches.map(({ mergeHours }) => mergeHours));
+  const blockedCounts = records.flatMap(({ blocked }) => blocked === null ? [] : [blocked]);
+  const summary = summarize(records);
+  return {
+    cohort, label, count: records.length, ...summary, approvedMerge, mergeTimed,
+    blockedKnown: blockedCounts.length, blockedMRs: blockedCounts.filter((value) => value > 0).length,
+  };
+}
+
 export function qaPerformanceByRisk(rows: Review[]) {
-  return riskBands.map(({ key, label }) => {
-    const cohort = "qa-risk-" + key;
-    const matches = qaRowsForCohort(rows, cohort);
-    const records = qaRecords(matches);
-    const approvedMerge = durationStats(matches.filter(({ qa }) => qa?.approved === true).map(({ mergeHours }) => mergeHours));
-    const blockedCounts = records.flatMap(({ blocked }) => blocked === null ? [] : [blocked]);
-    const summary = summarize(records);
-    return {
-      cohort, label, count: records.length, ...summary, approvedMerge,
-      blockedKnown: blockedCounts.length, blockedMRs: blockedCounts.filter((value) => value > 0).length,
-    };
-  });
+  return riskBands.map(({ key, label }) => qaPerformanceBand(rows, "qa-risk-" + key, label));
+}
+
+export function qaPerformanceByStoryPoint(rows: Review[]) {
+  return storyPointBands.map(({ key, label }) => qaPerformanceBand(rows, "qa-story-" + key, label));
 }
 
 export function weeklyQaPerformance(rows: Review[]) {

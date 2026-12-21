@@ -3,7 +3,7 @@ const { getBotInsightsJunoConnection } = require("../services/botInsightsJuno");
 
 const router = express.Router();
 const reportFields = [
-  "mr_link", "mr_title", "collected_at", "jira_issue_key", "risk_score",
+  "mr_link", "mr_title", "collected_at", "jira_issue_key", "story_point", "risk_score",
   "human_comment_count", "code_review_bot_approved_text", "merge_duration_hours",
   "code_review_bot_first_approve_time_hours", "code_review_bot_last_approve_time_hours",
   "storefront_monorepo_qa_bot_approved_text", "qa_bot_first_report_time_hours",

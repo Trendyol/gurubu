@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   approvalStageForCohort, approvalStages, bothApprovedRiskBandForCohort, bothApprovedRowsForCohort, filterReviews, firstApprovalTargetMinutes, isOverviewCohort, mergeMonthForCohort,
   overlapCohortTitle, overlapRowsForCohort,
-  reviewShortcuts, reviewsForCohort, riskBands, summarizeReviews, validDay,
+  reviewShortcuts, reviewsForCohort, riskBands, storyPointBandForCohort, storyPointBands, summarizeReviews, validDay,
   type ApprovalStage, type QaRecord, type Review, type ReviewFilters, type ReviewImport,
 } from "./review-data";
 import styles from "./dashboard.module.css";
@@ -21,13 +21,14 @@ import QaFindingsEntry from "./qa-findings-entry";
 import QaPerformance from "./qa-performance";
 import BotOverview from "./bot-overview";
 import {
-  qaExecutorFields, qaOutcomeFields, qaQueues, qaRiskBandForCohort, qaRowsForCohort, qaTimingFields,
+  qaExecutorFields, qaOutcomeFields, qaQueues, qaRiskBandForCohort, qaRowsForCohort, qaStoryBandForCohort, qaTimingFields,
 } from "./qa-performance-data";
 
 type Location = ReviewFilters & { view: View; cohort: string };
 const initial: Location = { view: "review", from: "", to: "", project: "", cohort: "" };
 const allowedCohorts = new Set([
   ...reviewShortcuts.map(({ key }) => key), ...riskBands.map(({ key }) => "risk-" + key),
+  ...storyPointBands.map(({ key }) => "story-" + key),
   "slow-first-approval", "longest-merge", "all-mrs",
 ]);
 
@@ -39,7 +40,7 @@ function readLocation(): Location {
   const to = params.get("to") ?? "";
   return {
     view: view === "overview" || view === "qa" ? view : "review",
-    cohort: view === "overview" ? isOverviewCohort(cohort) ? cohort : "" : (view === "qa" ? cohort === "all-mrs" || qaQueues.some(({ key }) => key === cohort) || qaRiskBandForCohort(cohort)
+    cohort: view === "overview" ? isOverviewCohort(cohort) ? cohort : "" : (view === "qa" ? cohort === "all-mrs" || qaQueues.some(({ key }) => key === cohort) || qaRiskBandForCohort(cohort) || qaStoryBandForCohort(cohort)
       : allowedCohorts.has(cohort) || mergeMonthForCohort(cohort) || approvalStageForCohort(cohort)) ? cohort : "",
     project: params.get("project") ?? "",
     from: validDay(from) ? from : "",
@@ -329,6 +330,7 @@ export default function Dashboard() {
   const isOverview = location.view === "overview";
   const qaQueue = isQa ? qaQueues.find(({ key }) => key === location.cohort) : undefined;
   const qaRiskBand = isQa ? qaRiskBandForCohort(location.cohort) : undefined;
+  const qaStoryBand = isQa ? qaStoryBandForCohort(location.cohort) : undefined;
   const combinedRiskBand = isOverview ? bothApprovedRiskBandForCohort(location.cohort) : undefined;
   const list = useMemo(() => {
     if (isOverview) {
@@ -343,13 +345,14 @@ export default function Dashboard() {
   const mergeMonth = mergeMonthForCohort(location.cohort);
   const approvalStage = approvalStageForCohort(location.cohort);
   const overlapTitle = isOverview ? overlapCohortTitle(location.cohort) : null;
-  const cohortTitle = overlapTitle ?? (location.cohort === "all-mrs" ? "All merge requests" : combinedRiskBand ? "Both bots approved · " + combinedRiskBand.label : qaQueue ? qaQueue.title : qaRiskBand ? "QA by risk score · " + qaRiskBand.label : slowFirstApproval ? "First bot approval took over " + firstApprovalTargetMinutes + " minutes"
+  const cohortTitle = overlapTitle ?? (location.cohort === "all-mrs" ? "All merge requests" : combinedRiskBand ? "Both bots approved · " + combinedRiskBand.label : qaQueue ? qaQueue.title : qaRiskBand ? "QA by risk score · " + qaRiskBand.label : qaStoryBand ? "QA by story point · " + qaStoryBand.label : slowFirstApproval ? "First bot approval took over " + firstApprovalTargetMinutes + " minutes"
     : longestMerge ? "Longest merge durations"
     : mergeMonth ? "Longest merge durations · " + monthLabel.format(new Date(mergeMonth + "-01T00:00:00Z"))
     : approvalStage
       ? "Longest times · " + approvalStages.find(({ key }) => key === approvalStage)?.label
       : reviewShortcuts.find(({ key }) => key === location.cohort)?.title
     ?? riskBands.find(({ key }) => "risk-" + key === location.cohort)?.label
+    ?? storyPointBandForCohort(location.cohort)?.label
     ?? "Merge requests");
 
   const showQaResult = isOverview && !!location.cohort;
@@ -402,9 +405,9 @@ export default function Dashboard() {
         </p>
         {location.cohort ? <ReviewList key={location.cohort} rows={list} title={cohortTitle} onClose={closeCohort} isQa={isQa}
           showQaResult={showQaResult}
-          showMergeDuration={!!(combinedRiskBand || qaRiskBand || mergeMonth || approvalStage || longestMerge || slowFirstApproval) || location.cohort.startsWith("risk-") || location.cohort === "below-false" || location.cohort === "overlap-both-approved" || location.cohort === "qa-high-cost" || location.cohort === "qa-has-executor"}
+          showMergeDuration={!!(combinedRiskBand || qaRiskBand || qaStoryBand || mergeMonth || approvalStage || longestMerge || slowFirstApproval) || location.cohort.startsWith("risk-") || location.cohort.startsWith("story-") || location.cohort.startsWith("qa-story-") || location.cohort === "below-false" || location.cohort === "overlap-both-approved" || location.cohort === "qa-high-cost" || location.cohort === "qa-has-executor"}
           showFirstApproval={data.hasFirstApprovalColumn && location.cohort.startsWith("risk-")}
-          initialSort={qaQueue?.sort ?? (qaRiskBand ? "qa:firstReport" : undefined) ?? (slowFirstApproval ? "firstApproval" : approvalStage ?? (combinedRiskBand || mergeMonth || longestMerge ? "mergeHours" : "score"))} />
+          initialSort={qaQueue?.sort ?? (qaRiskBand || qaStoryBand ? "qa:firstReport" : undefined) ?? (slowFirstApproval ? "firstApproval" : approvalStage ?? (combinedRiskBand || mergeMonth || longestMerge ? "mergeHours" : "score"))} />
           : isOverview ? <BotOverview rows={rows} review={stats} openCohort={openCohort}
               hrefFor={(view) => locationHref({ ...location, view, cohort: "" })}
               onOpen={(view) => navigate({ view, cohort: "" })} />

@@ -3,9 +3,12 @@
 import { IconArrowRight, IconChartBar, IconChecklist, IconClock, IconGitMerge, IconShield } from "@tabler/icons-react";
 import { useMemo, type ReactNode } from "react";
 import PerformanceTrend, { formatTrendValue as format, type TrendMetric } from "./performance-trend";
-import { qaPerformanceByRisk, qaQueues, qaRowsForCohort, summarizeQaPerformance, weeklyQaPerformance } from "./qa-performance-data";
+import {
+  qaPerformanceByRisk, qaPerformanceByStoryPoint, qaQueues, qaRowsForCohort, summarizeQaPerformance, weeklyQaPerformance,
+} from "./qa-performance-data";
 import type { Review } from "./review-data";
 import styles from "./review-performance.module.css";
+import StoryPointWeeklyTrend from "./story-point-weekly-trend";
 
 const number = new Intl.NumberFormat("en-US");
 const count = (value: number) => number.format(value);
@@ -50,6 +53,53 @@ const metrics = {
 } satisfies Record<Metric, TrendMetric<Week>>;
 
 const formatUsd = (value: number | null) => value === null ? "—" : format(value, "usd");
+
+function QaStoryPointPerformance({ rows, open }: { rows: Review[]; open: (cohort: string) => void }) {
+  const bands = useMemo(() => qaPerformanceByStoryPoint(rows), [rows]);
+  return <section className={styles.panel} aria-labelledby="qa-story-heading">
+    <div className={styles.panelHeading}>
+      <span className={styles.icon}><IconShield size={17} aria-hidden="true" /></span>
+      <div><h2 id="qa-story-heading">QA performance by story point</h2>
+        <p>Use the arrow to open merge requests with QA data for a story point band.</p></div>
+    </div>
+    <div className={styles.riskTableScroll} tabIndex={0} role="region" aria-label="QA story point metrics">
+      <table className={styles.riskTable}>
+        <thead><tr>
+          <th scope="col">Story point</th><th scope="col">MRs with QA data</th><th scope="col">QA approval rate</th>
+          <th scope="col">Executor spend</th><th scope="col">Median executor cost</th>
+          <th scope="col">Median first report</th><th scope="col">Median first approval</th><th scope="col">Merge duration</th><th scope="col">MRs with blocked tests</th>
+        </tr></thead>
+        <tbody>{bands.map(({ cohort, label, count: size, approvals, results, executor, firstReport, firstApproval, mergeTimed, blockedKnown, blockedMRs }) =>
+          <tr key={cohort}>
+            <th scope="row">{size > 0
+              ? <span className={styles.storyBandControls}>
+                  <span className={styles.storyBandLabel}>{label}</span>
+                  <button type="button" className={styles.storyMrsLink} data-cohort={cohort}
+                    aria-label={`Open QA merge requests for story point ${label}`}
+                    onClick={() => open(cohort)}><IconArrowRight size={13} aria-hidden="true" /></button>
+                </span>
+              : label}</th>
+            <td>{count(size)}</td>
+            <td><strong>{results ? format(approvals / results * 100, "%") : "—"}</strong>
+              {results > 0 && <small>{count(approvals)} of {count(results)} known results</small>}</td>
+            <td><strong>{formatUsd(executor.totalUsd)}</strong>
+              {executor.count > 0 && <small>{count(executor.count)} MRs with cost</small>}</td>
+            <td><strong>{formatUsd(executor.median)}</strong>
+              {executor.count > 0 && <small>{formatUsd(executor.average)} average</small>}</td>
+            <td><strong>{duration(firstReport.median)}</strong>
+              {firstReport.count > 0 && <small>{count(firstReport.count)} timed MRs</small>}</td>
+            <td><strong>{duration(firstApproval.median)}</strong>
+              {firstApproval.count > 0 && <small>{count(firstApproval.count)} timed MRs</small>}</td>
+            <td><strong>{format(mergeTimed.median, "h")}{mergeTimed.count > 0 && " median"}</strong>
+              {mergeTimed.count > 0 && <small>{format(mergeTimed.average, "h")} avg · {count(mergeTimed.count)} timed merges</small>}</td>
+            <td><strong>{blockedKnown ? format(blockedMRs / blockedKnown * 100, "%") : "—"}</strong>
+              {blockedKnown > 0 && <small>{count(blockedMRs)} of {count(blockedKnown)} recorded counts</small>}</td>
+          </tr>)}</tbody>
+      </table>
+    </div>
+    <p className={styles.riskNote}>Rows are MRs with QA export data in each story point band. Merge duration uses every MR with a recorded merge time.</p>
+  </section>;
+}
 
 function QaRiskPerformance({ rows, open }: { rows: Review[]; open: (cohort: string) => void }) {
   const bands = useMemo(() => qaPerformanceByRisk(rows), [rows]);
@@ -168,5 +218,7 @@ export default function QaPerformance({ rows, from, to, open, findingsEntry }: {
       })}</div>
     </section>
     <QaRiskPerformance rows={rows} open={open} />
+    <QaStoryPointPerformance rows={rows} open={open} />
+    <StoryPointWeeklyTrend rows={rows} from={from} to={to} qaReportFilterToggle />
   </div>;
 }

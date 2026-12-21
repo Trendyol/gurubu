@@ -3,11 +3,12 @@
 import { IconArrowRight, IconChartBar, IconGitMerge, IconShield } from "@tabler/icons-react";
 import { useMemo } from "react";
 import {
-  countComments, firstApprovalTargetMinutes, reviewsForCohort, riskBands,
+  countComments, firstApprovalTargetMinutes, reviewsForCohort, riskBands, storyPointBands,
   summarizeReviews, weeklyReviewPerformance, type Review,
 } from "./review-data";
 import styles from "./review-performance.module.css";
 import PerformanceTrend, { formatTrendValue as format, type TrendMetric } from "./performance-trend";
+import StoryPointWeeklyTrend from "./story-point-weekly-trend";
 
 const count = new Intl.NumberFormat("en-US");
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -27,13 +28,13 @@ const metrics = {
   },
   medianMerge: {
     label: "Median merge duration", unit: "h",
-    value: (week: Week) => week.merge.median,
-    sample: (week: Week) => count.format(week.merge.count) + " timed merges",
+    value: (week: Week) => week.mergeTimed.median,
+    sample: (week: Week) => count.format(week.mergeTimed.count) + " MRs with merge time",
   },
   averageMerge: {
     label: "Average merge duration", unit: "h",
-    value: (week: Week) => week.merge.average,
-    sample: (week: Week) => count.format(week.merge.count) + " timed merges",
+    value: (week: Week) => week.mergeTimed.average,
+    sample: (week: Week) => count.format(week.mergeTimed.count) + " MRs with merge time",
   },
 } satisfies Record<Metric, TrendMetric<Week>>;
 
@@ -41,30 +42,31 @@ function formatApprovalTime(hours: number | null) {
   return hours !== null && hours < 1 ? decimal.format(hours * 60) + " min" : format(hours, "h");
 }
 
-function RiskBandPerformance({ rows, open }: { rows: Review[]; open: (cohort: string) => void }) {
-  const bands = useMemo(() => riskBands.map(({ key, label }) => {
-    const cohort = "risk-" + key;
-    const matches = reviewsForCohort(rows, cohort);
-    return { cohort, label, count: matches.length, review: summarizeReviews(matches), comments: countComments(matches) };
-  }), [rows]);
-
-  return <section className={styles.panel} aria-labelledby="performance-risk-heading">
+function BandMetricsTable({ id, title, description, rowLabel, bands, open, activeCohort }: {
+  id: string;
+  title: string;
+  description: string;
+  rowLabel: string;
+  bands: { cohort: string; label: string; count: number; review: ReturnType<typeof summarizeReviews>; comments: ReturnType<typeof countComments> }[];
+  open: (cohort: string) => void;
+  activeCohort?: string;
+}) {
+  return <section className={styles.panel} aria-labelledby={id}>
     <div className={styles.panelHeading}>
       <span className={styles.icon}><IconShield size={17} aria-hidden="true" /></span>
-      <div><h2 id="performance-risk-heading">Performance by risk score</h2>
-        <p>Compare approval coverage, first-approval speed, merge duration, and human comments.</p></div>
+      <div><h2 id={id}>{title}</h2><p>{description}</p></div>
     </div>
-    <div className={styles.riskTableScroll} tabIndex={0} role="region" aria-label="Risk band metrics">
+    <div className={styles.riskTableScroll} tabIndex={0} role="region" aria-label={rowLabel + " metrics"}>
       <table className={styles.riskTable}>
         <thead><tr>
-          <th scope="col">Risk score</th><th scope="col">MRs</th><th scope="col">Bot approval rate</th>
+          <th scope="col">{rowLabel}</th><th scope="col">MRs</th><th scope="col">Bot approval rate</th>
           <th scope="col">Time to first bot approval</th><th scope="col">Merge duration</th><th scope="col">No human comments</th>
         </tr></thead>
         <tbody>{bands.map(({ cohort, label, count: size, review, comments }) => {
           const first = review.firstApproval;
           const merge = review.approvedMerge;
           const approvalRate = review.unknown === size ? null : percent(review.approved, size);
-          return <tr key={cohort}>
+          return <tr key={cohort} data-active={cohort === activeCohort ? "true" : undefined}>
             <th scope="row">{size > 0
               ? <button type="button" data-cohort={cohort} className={styles.riskBandAction} onClick={() => open(cohort)}>
                   {label}<IconArrowRight size={13} aria-hidden="true" />
@@ -92,8 +94,75 @@ function RiskBandPerformance({ rows, open }: { rows: Review[]; open: (cohort: st
   </section>;
 }
 
+function RiskBandPerformance({ rows, open }: { rows: Review[]; open: (cohort: string) => void }) {
+  const bands = useMemo(() => riskBands.map(({ key, label }) => {
+    const cohort = "risk-" + key;
+    const matches = reviewsForCohort(rows, cohort);
+    return { cohort, label, count: matches.length, review: summarizeReviews(matches), comments: countComments(matches) };
+  }), [rows]);
+
+  return <BandMetricsTable id="performance-risk-heading" title="Performance by risk score"
+    description="Compare approval coverage, first-approval speed, merge duration, and human comments."
+    rowLabel="Risk score" bands={bands} open={open} />;
+}
+
+function StoryPointBandPerformance({ rows, open }: { rows: Review[]; open: (cohort: string) => void }) {
+  const bands = useMemo(() => storyPointBands.map(({ key, label }) => {
+    const cohort = "story-" + key;
+    const matches = reviewsForCohort(rows, cohort);
+    return { cohort, label, count: matches.length, review: summarizeReviews(matches), comments: countComments(matches) };
+  }), [rows]);
+
+  return <section className={styles.panel} aria-labelledby="performance-story-heading">
+    <div className={styles.panelHeading}>
+      <span className={styles.icon}><IconShield size={17} aria-hidden="true" /></span>
+      <div><h2 id="performance-story-heading">Performance by story point</h2>
+        <p>Use the arrow to open merge requests for a story point band.</p></div>
+    </div>
+    <div className={styles.riskTableScroll} tabIndex={0} role="region" aria-label="Story point metrics">
+      <table className={styles.riskTable}>
+        <thead><tr>
+          <th scope="col">Story point</th><th scope="col">MRs</th><th scope="col">Bot approval rate</th>
+          <th scope="col">Time to first bot approval</th><th scope="col">Merge duration</th><th scope="col">No human comments</th>
+        </tr></thead>
+        <tbody>{bands.map(({ cohort, label, count: size, review, comments }) => {
+          const first = review.firstApproval;
+          const merge = review.approvedMerge;
+          const approvalRate = review.unknown === size ? null : percent(review.approved, size);
+          return <tr key={cohort}>
+            <th scope="row">{size > 0
+              ? <span className={styles.storyBandControls}>
+                  <span className={styles.storyBandLabel}>{label}</span>
+                  <button type="button" className={styles.storyMrsLink} data-cohort={cohort}
+                    aria-label={`Open merge requests for story point ${label}`}
+                    onClick={() => open(cohort)}><IconArrowRight size={13} aria-hidden="true" /></button>
+                </span>
+              : label}</th>
+            <td>{count.format(size)}</td>
+            <td><strong>{format(approvalRate, "%")}</strong>
+              {size > 0 && <small>{count.format(review.approved)} approved · {count.format(review.unknown)} unknown</small>}
+            </td>
+            <td><strong>{formatApprovalTime(first.median)}{first.count > 0 && " median"}</strong>
+              {first.count > 0 && <small>{formatApprovalTime(first.average)} avg · {count.format(first.count)} timed approvals</small>}
+            </td>
+            <td><strong>{format(merge.median, "h")}{merge.count > 0 && " median"}</strong>
+              {merge.count > 0 && <small>{format(merge.average, "h")} avg · {count.format(merge.count)} timed merges</small>}
+            </td>
+            <td><strong>{format(percent(comments.zero, comments.known), "%")}</strong>
+              {comments.known > 0 && <small>{count.format(comments.zero)} of {count.format(comments.known)} MRs</small>}
+            </td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    <p className={styles.riskNote}>First-approval time starts at MR opening. Approval and merge timing use bot-approved MRs with a recorded time.
+      Comment percentages use MRs with a known human comment count.</p>
+  </section>;
+}
+
 export default function ReviewPerformance({ rows, stats, from, to, open }: {
-  rows: Review[]; stats: ReturnType<typeof summarizeReviews>; from: string; to: string; open: (cohort: string, trigger?: string) => void;
+  rows: Review[]; stats: ReturnType<typeof summarizeReviews>; from: string; to: string;
+  open: (cohort: string, trigger?: string) => void;
 }) {
   const weeks = useMemo(() => weeklyReviewPerformance(rows), [rows]);
   const recordedRate = stats.unknown === rows.length ? null : percent(stats.approved, rows.length);
@@ -137,6 +206,7 @@ export default function ReviewPerformance({ rows, stats, from, to, open }: {
         </dl>
       </section>
       <PerformanceTrend weeks={weeks} from={from} to={to} metrics={metrics} initialMetric="approval" />
+      <p className={styles.riskNote}>Weekly merge duration uses every MR with a recorded merge time, not only bot-approved MRs.</p>
     </div>
     <section className={styles.panel}>
       <div className={styles.panelHeading}>
@@ -150,5 +220,7 @@ export default function ReviewPerformance({ rows, stats, from, to, open }: {
       </button>)}</div>
     </section>
     <RiskBandPerformance rows={rows} open={open} />
+    <StoryPointBandPerformance rows={rows} open={open} />
+    <StoryPointWeeklyTrend rows={rows} from={from} to={to} />
   </div>;
 }
