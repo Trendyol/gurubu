@@ -31,7 +31,7 @@ export function isAgentEstimationActive(nickname?: string): boolean {
 
   const allowedNicknames = readAllowedNicknames();
   if (allowedNicknames.length === 0) {
-    return false;
+    return true;
   }
 
   const currentNickname = resolveNickname(nickname);
