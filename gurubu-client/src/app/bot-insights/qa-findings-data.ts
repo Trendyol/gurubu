@@ -22,7 +22,16 @@ export type FindingsList = {
   trend?: { from: string; to: string; weeks: FindingWeek[];
     matchingWeekdays?: { from: number; to: number; previous: FindingWeek; latest: FindingWeek } };
   page: number; pageSize: number; totalPages: number; fetchedAt: string; stale: boolean;
+  source?: { pendingMrs: number | null; skippedMrs: number | null; coveredThrough: string | null; publishedAt: string | null };
 };
+export function snapshotNotice(data: Pick<FindingsList, "stale" | "source">) {
+  if (!data.stale) return "";
+  const pending = data.source?.pendingMrs;
+  return pending
+    ? `Showing verified QA results. ${pending} ${pending === 1 ? "MR is" : "MRs are"} pending across all teams.`
+    : "Showing the last verified QA results. Recent changes may be missing.";
+}
+
 export type Finding = {
   findingKey: string; scenarioId: string | null; scenarioName: string | null; scope: string;
   status: Status; category: string | null; confidence: string | null; reason: string | null;

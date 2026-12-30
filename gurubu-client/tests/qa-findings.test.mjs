@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findingsHref, listRequest, readFindingsQuery, safeSource, withReportDates } from "../src/app/bot-insights/qa-findings-data.ts";
+import { findingsHref, listRequest, readFindingsQuery, safeSource, snapshotNotice, withReportDates } from "../src/app/bot-insights/qa-findings-data.ts";
 
 test("uses dashboard project and dates and restores findings filters in standalone and detail links", () => {
   const dashboard = new URLSearchParams("view=qa&from=2026-10-01&to=2026-12-09&project=SFWP&qaFrom=2026-12-01&qaStatus=all&qaSearch=WEB-7&qaSort=iid&qaDirection=asc&qaPage=2");
@@ -50,4 +50,11 @@ test("uses report dates when the global overrides are cleared", () => {
   assert.equal(beforeReport.get("from"), beforeReport.get("to"));
   const afterReport = withReportDates(new URLSearchParams("from=2026-12-10"), reportDates);
   assert.equal(afterReport.get("from"), afterReport.get("to"));
+});
+
+test("warns about incomplete QA data without attributing the queue to the selected team", () => {
+  assert.equal(snapshotNotice({ stale: false }), "");
+  assert.match(snapshotNotice({ stale: true }), /Recent changes may be missing/);
+  assert.match(snapshotNotice({ stale: true, source: { pendingMrs: 1 } }), /1 MR is pending/);
+  assert.match(snapshotNotice({ stale: true, source: { pendingMrs: 54 } }), /54 MRs are pending across all teams/);
 });

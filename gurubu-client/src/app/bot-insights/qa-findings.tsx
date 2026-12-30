@@ -4,7 +4,7 @@ import { IconArrowLeft, IconChartBar, IconGitPullRequest, IconSearch } from "@ta
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from "react";
-import { dashboardFilters, findingsHref, findingsPanel, listRequest, readFindingsQuery, statuses, withReportDates, type FindingsList } from "./qa-findings-data";
+import { dashboardFilters, findingsHref, findingsPanel, listRequest, readFindingsQuery, statuses, withReportDates, snapshotNotice, type FindingsList } from "./qa-findings-data";
 import { readQaFindingsCache, useQaFindings } from "./use-qa-findings";
 import QaTeamOverview, { type QueryPatch } from "./qa-team-overview";
 import QaIssueTrend from "./qa-issue-trend";
@@ -147,6 +147,7 @@ export default function QaFindings() {
       : error ? <div className={qa.feedback} role="alert"><p>{error}</p><button type="button" className={styles.secondary} onClick={retry}>Retry findings</button></div>
       : !visible ? <p className={qa.feedback} role="status">Loading QA issues…</p>
       : <>
+        {data?.stale && <p className={qa.note} role="status">{snapshotNotice(data)}</p>}
         {!data && <p className={qa.updating} role="status">Updating results…</p>}
         <div inert={!data} aria-busy={!data} className={qa.results}>
           {mode === "teams" && <QaTeamOverview summary={visible.summary} link={link} status={status} />}
