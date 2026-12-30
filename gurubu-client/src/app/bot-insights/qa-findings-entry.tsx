@@ -1,7 +1,7 @@
 import { IconAlertTriangle, IconArrowRight } from "@tabler/icons-react";
 import Link from "next/link";
 import type { ReviewFilters } from "./review-data";
-import { findingsHref, listRequest, readFindingsQuery, type FindingsList } from "./qa-findings-data";
+import { findingsHref, listRequest, readFindingsQuery, snapshotNotice, type FindingsList } from "./qa-findings-data";
 import { useQaFindings } from "./use-qa-findings";
 import QaCategoryChart from "./qa-category-chart";
 import performance from "./review-performance.module.css";
@@ -25,6 +25,7 @@ export default function QaFindingsEntry({ from, to, project }: ReviewFilters) {
         <strong>View findings</strong><IconArrowRight size={16} aria-hidden="true" />
       </Link>
     </div>
+    {data?.stale && <p className={qa.note} role="status">{snapshotNotice(data)}</p>}
     {summary?.categories.length ? <>
       <QaCategoryChart summary={summary} limit={3} />
       <p className={performance.riskNote}>Share of {number.format(summary.findingCount)} findings across {number.format(summary.mrsWithFindings)} of {number.format(summary.mrCount)} matching MRs.</p>

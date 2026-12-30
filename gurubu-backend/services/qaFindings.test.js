@@ -12,7 +12,7 @@ const findings = [
 ];
 const data = { mrs, findings, options };
 
-test("reuses the Bot Insights connection and supports a token scoped to findings", async () => {
+test("uses Juno’s live workflow for snapshots and details with the shared or scoped token", async () => {
   const request = { op: "snapshot" };
   const response = { ok: true, op: "snapshot", schemaVersion: 1 };
   jest.replaceProperty(process, "env", { ...process.env, TYAI_BASE_URL: "",
@@ -33,12 +33,33 @@ test("reuses the Bot Insights connection and supports a token scoped to findings
     const [url, options] = fetch.mock.calls[0];
     expect(url.href).toBe("https://example.invalid/api/v1/execution/result");
     expect(options.headers).toMatchObject({ Authorization: "Bearer example-shared", "X-TYAI-Agent": "example-agent" });
-    expect(JSON.parse(options.body)).toEqual({ id: "findings-id", version: "v2", data: { request } });
+    expect(JSON.parse(options.body)).toEqual({ id: "findings-id", data: { request } });
     process.env.QA_FINDINGS_JUNO_TOKEN = "example-findings";
-    await execute(request);
+    const detail = { op: "detail", mrKey: "42!1" };
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+      status: "completed", output: { response: { ...response, op: "detail" } },
+    }) });
+    await execute(detail);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ id: "findings-id", data: { request: detail } });
     expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer example-findings");
     expect(getBotInsightsJunoConnection().headers.Authorization).toBe("Bearer example-shared");
   } finally { jest.restoreAllMocks(); }
+});
+
+test.each([
+  [true, 54, true], [true, 0, true], [false, 1, true], [false, 0, false],
+])("retains verified findings when the source is stale=%s with %i pending MRs", async (stale, pendingMrs, expected) => {
+  const source = { pendingMrs, stale, skippedMrs: 0, publishedAt: "2026-12-10T00:00:00Z",
+    coveredThrough: "2026-12-09T23:59:59Z", backlog: { private: true } };
+  const index = await createSnapshotCache(async () => ({ ...data, source }))();
+  expect(index.stale).toBe(expected);
+  expect(index.source).toEqual({ pendingMrs, skippedMrs: 0, publishedAt: "2026-12-10T00:00:00.000Z",
+    coveredThrough: "2026-12-09T23:59:59.000Z" });
+  expect(listFindings(index, readQuery({})).summary.findingCount).toBe(3);
+});
+
+test("does not treat missing source metadata as a fresh sync", async () => {
+  expect((await createSnapshotCache(async () => data)()).stale).toBe(true);
 });
 
 test("coalesces cold reads and keeps the last complete index on refresh failure", async () => {

@@ -17,7 +17,8 @@ async function execute(request) {
   const result = await fetch(connection.url, {
     method: "POST",
     headers: connection.headers,
-    body: JSON.stringify({ id: workflowId, version: "v2", data: { request } }),
+    // Juno resolves the live version when version is omitted. A literal "latest" is a version name.
+    body: JSON.stringify({ id: workflowId, data: { request } }),
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
@@ -32,6 +33,10 @@ async function execute(request) {
     throw new FindingsError(503, "Juno could not return current QA findings. Try again.");
   }
   return data;
+}
+
+function isoDate(value) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 }
 
 function createSnapshotCache(load) {
@@ -50,7 +55,15 @@ function createSnapshotCache(load) {
           if (!findingsByMr.has(finding.mrKey)) findingsByMr.set(finding.mrKey, []);
           findingsByMr.get(finding.mrKey).push(finding);
         }
-        cached = { mrs: index.mrs, options: index.options, findingsByMr, fetchedAt: Date.now() };
+        const { pendingMrs, skippedMrs, coveredThrough, publishedAt, stale } = index.source ?? {};
+        const source = {
+          pendingMrs: Number.isSafeInteger(pendingMrs) && pendingMrs >= 0 ? pendingMrs : null,
+          skippedMrs: Number.isSafeInteger(skippedMrs) && skippedMrs >= 0 ? skippedMrs : null,
+          coveredThrough: isoDate(coveredThrough),
+          publishedAt: isoDate(publishedAt),
+        };
+        cached = { mrs: index.mrs, options: index.options, findingsByMr, fetchedAt: Date.now(), source,
+          stale: stale !== false || source.pendingMrs !== 0 || source.skippedMrs !== 0 };
         return cached;
       }).catch((error) => {
         retryAfter = Date.now() + 30_000;

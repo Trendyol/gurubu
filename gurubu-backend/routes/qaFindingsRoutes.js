@@ -8,7 +8,7 @@ router.get("/", async (req, res, next) => {
     const query = readQuery(req.query);
     const index = await snapshot();
     res.json({ ...listFindings(index, query), fetchedAt: new Date(index.fetchedAt).toISOString(),
-      stale: Date.now() - index.fetchedAt >= freshness });
+      source: index.source, stale: index.stale || Date.now() - index.fetchedAt >= freshness });
   } catch (error) { next(error); }
 });
 
